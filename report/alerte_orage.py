@@ -68,8 +68,8 @@ CFG = {
 }
 
 LEVELS = ["CALME"] + ["R%d" % int(r) for r in CFG["rings_km"]]   # CALME, R90, R30, R15
-VIG_PHEN = {"1": "Vent violent", "2": "Pluie-inondation", "3": "Orages", "9": "Vagues-submersion"}
-VIG_COL = {3: "ORANGE", 4: "ROUGE"}
+VIG_PHEN = {"1": "Strong wind", "2": "Heavy rain / flooding", "3": "Thunderstorms", "9": "Waves / coastal flooding"}
+VIG_COL = {3: "ORANGE", 4: "RED"}
 LI_EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
 # =============================================================================
@@ -303,30 +303,30 @@ def compose_vigilance(data, now):
     def lab(k, v):
         d, pid = k.split("|")
         dd = datetime.strptime(d, "%Y-%m-%d").date()
-        when = "aujourd'hui" if dd == now.astimezone(PARIS).date() else "demain " + dd.strftime("%d/%m")
-        return "%s — vigilance %s (%s)" % (VIG_PHEN[pid], VIG_COL[v], when)
+        when = "today" if dd == now.astimezone(PARIS).date() else "tomorrow " + dd.strftime("%d/%m")
+        return "%s — %s warning (%s)" % (VIG_PHEN[pid], VIG_COL[v], when)
     if new:
         worst = max(new.values())
-        subj = "⚠ Vigilance %s Météo-France — Aude : %s" % (VIG_COL[worst], ", ".join(sorted({VIG_PHEN[k.split('|')[1]] for k in new})))
+        subj = "⚠ EolMed has issued a Météo-France %s Warning for EolMed site - offshore (Aude): %s" % (VIG_COL[worst], ", ".join(sorted({VIG_PHEN[k.split('|')[1]] for k in new})))
         color = "#D4321A" if worst == 4 else "#E07B00"
-        head = "Vigilance %s en cours ou prévue sur l'Aude (département du site EolMed)" % VIG_COL[worst]
-        action = ("Vérifier le planning des opérations en mer, consulter le rapport EolMed et le bulletin Météo-France. "
-                  "Décision finale : coordinateur marine.")
+        head = "Météo-France %s warning in force or forecast for the Aude (EolMed site area)" % VIG_COL[worst]
+        action = ("Check the offshore operations plan, the EolMed weather report and the Météo-France bulletin. "
+                  "Final decision: marine coordinator.")
     else:
-        subj = "EolMed — fin de vigilance orange Météo-France (Aude)"
-        color, head = "#2E9E50", "Fin de vigilance orange/rouge pour : " + ", ".join(VIG_PHEN[k.split("|")[1]] for k in gone)
-        action = "Retour à une vigilance jaune ou verte. Opérations selon le rapport EolMed et la décision du coordinateur marine."
-    items = [lab(k, v) for k, v in sorted(cur.items())] or ["aucune vigilance orange ou rouge en cours"]
+        subj = "EolMed has issued a Météo-France Warning All Clear for EolMed site - offshore (Aude)"
+        color, head = "#2E9E50", "Orange/red warning lifted for: " + ", ".join(VIG_PHEN[k.split("|")[1]] for k in gone)
+        action = "Back to yellow or green. Operations as per the EolMed weather report and the marine coordinator's decision."
+    items = [lab(k, v) for k, v in sorted(cur.items())] or ["no orange or red warning in force"]
     link = "https://vigilance.meteofrance.fr/fr/aude"
     html = ("<html><body style='font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#1E2433'>"
             "<div style='background:%s;color:#fff;padding:10px 12px;font-size:16px;font-weight:bold'>%s</div>"
             "<p><b>%s</b></p><ul>%s</ul><p>%s</p>"
-            "<p>Détail officiel : <a href='%s'>%s</a> · Carte EolMed : <a href='%s'>%s</a></p>"
-            "<p style='color:#6B7385;font-size:11px'>Source : vigilance Météo-France (API publique). Envoyé à %s (heure de Paris) · "
-            "EolMed alerte (automatique)</p></body></html>") % (
+            "<p>Official details: <a href='%s'>%s</a> · EolMed live map: <a href='%s'>%s</a></p>"
+            "<p style='color:#6B7385;font-size:11px'>Source: Météo-France vigilance (public API). Issued %s (Paris time) · "
+            "EolMed MetOcean — automated alert</p></body></html>") % (
         color, subj, head, "".join("<li>%s</li>" % x for x in items), action, link, link, CFG["web"], CFG["web"],
         now.astimezone(PARIS).strftime("%d/%m/%Y %H:%M"))
-    text = "%s\n\n%s\n- %s\n\n%s\n\nDétail : %s\n" % (subj, head, "\n- ".join(items), action, link)
+    text = "%s\n\n%s\n- %s\n\n%s\n\nDetails: %s\n" % (subj, head, "\n- ".join(items), action, link)
     return subj, text, html
 
 # =============================================================================
