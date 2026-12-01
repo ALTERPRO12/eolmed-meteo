@@ -19,7 +19,11 @@ MODÈLES ATMOSPHÉRIQUES (via Open-Meteo, choisis explicitement — plus de "bes
   retenue. La colonne "Src" du tableau indique le modèle utilisé pour le vent.
 
 VAGUES / COURANTS : Open-Meteo Marine API (Météo-France MFWAM, SMOC courants).
-FOUDRE : CAPE + codes OMM (modèles ci-dessus) + Blitzortung (si disponible).
+FOUDRE (01/12/2026) : indice 3 niveaux LOW / MODERATE / HIGH, calculé sur CAPE + codes OMM
+  95/96/99 des modèles + vigilance Météo-France « Orages » du département de l'Aude (11).
+  Blitzortung retiré (endpoint non fonctionnel, licence non commerciale).
+HEURES DE TRAVAIL (01/12/2026) : tableaux, graphiques, tuiles et synthèse limités aux heures
+  de travail (work_start–work_end, 06:00–18:00 heure de Paris).
 
 Usage :
   python3 eolmed_weather_report.py              # génère et envoie par email
@@ -86,8 +90,9 @@ CONFIG = {
     # Fenêtre minimale (heures de jour consécutives, tous seuils OK) pour un "GO"
     "min_window_h": 4,
 
-    # Blitzortung — rayon de détection foudre (km)
-    "lightning_radius_km": 50,
+    # Vigilance Météo-France (portail API, application « Bulletin Vigilance ») : clé dans EOLMED_MF_API_KEY
+    "mf_api_key": _os.environ.get("EOLMED_MF_API_KEY", ""),
+    "vigilance_dept": "11",   # Aude
 }
 
 # =============================================================================
@@ -156,8 +161,10 @@ WHITE = colors.white
 STATUS_BG = {0: _hex(ST_GREEN_BG), 1: _hex(ST_AMBER_BG), 2: _hex(ST_RED_BG)}
 STATUS_FG = {0: _hex(ST_GREEN_FG), 1: _hex(ST_AMBER_FG), 2: _hex(ST_RED_FG)}
 
-LTG_RANK = {"NIL": 0, "LOW": 1, "MED": 2, "HIGH": 3}
-LTG_STATUS = {"NIL": 0, "LOW": 1, "MED": 2, "HIGH": 2}
+# Indice foudre 3 niveaux (01/12/2026). HIGH = limite atteinte (mêmes seuils que l'ancien MED/HIGH).
+LTG_RANK = {"LOW": 0, "MODERATE": 1, "HIGH": 2}
+LTG_STATUS = {"LOW": 0, "MODERATE": 1, "HIGH": 2}
+VIG_NAMES = {1: "green", 2: "yellow", 3: "orange", 4: "red"}
 
 MODEL_LABELS = {
     "meteofrance_arome_france_hd": ("AH", "AROME France HD 1.5 km"),
@@ -278,15 +285,33 @@ def dir_plain(deg):
 
 STORM_CODES = {95, 96, 99}
 
-def calc_lightning_level(cape, weather_code):
+def calc_lightning_level(cape, weather_code, vig=None):
+    """Indice foudre 3 niveaux.
+    HIGH     : orage prévu par le modèle (code OMM 95/96/99) ou CAPE >= 1000 J/kg
+               ou vigilance Météo-France Orages orange/rouge  -> limite atteinte (rouge)
+    MODERATE : CAPE 300-999 J/kg ou vigilance Orages jaune     -> à surveiller (orange)
+    LOW      : sinon                                           -> vert
+    """
     wc = fnum(weather_code)
-    if wc is not None and int(wc) in STORM_CODES:
-        return "HIGH"
     c = fnum(cape) or 0.0
-    if c >= 2500: return "HIGH"
-    if c >= 1000: return "MED"
-    if c >= 300:  return "LOW"
-    return "NIL"
+    vig = vig or 1
+    if (wc is not None and int(wc) in STORM_CODES) or c >= 1000 or vig >= 3:
+        return "HIGH"
+    if c >= 300 or vig == 2:
+        return "MODERATE"
+    return "LOW"
+
+def ltg_reason(cape, weather_code, vig=None):
+    wc = fnum(weather_code)
+    c = fnum(cape)
+    why = []
+    if wc is not None and int(wc) in STORM_CODES:
+        why.append("thunderstorm forecast by the model")
+    if c is not None and c >= 300:
+        why.append("CAPE %d J/kg" % round(c))
+    if vig and vig >= 2:
+        why.append("Météo-France vigilance %s" % VIG_NAMES[vig])
+    return ", ".join(why)
 
 # =============================================================================
 # VENT EN ALTITUDE
@@ -434,27 +459,44 @@ def fetch_marine(lat, lon, tz):
     h = r.json()["hourly"]
     return {var: dict(zip(h["time"], h.get(var) or [])) for var in MARINE_VARS}
 
-def fetch_blitzortung(lat, lon, radius_km=50):
-    """Nombre d'impacts dans le rayon sur la dernière heure, ou None si indisponible."""
+def parse_vigilance(js, dept, issue_date, phenomenon="3"):
+    """Extrait la couleur de vigilance (1 vert … 4 rouge) d'un phénomène pour un département.
+    Retourne {date: couleur} pour J et J+1. Tolérant aux variations de format."""
+    out = {}
+    periods = (js.get("product") or js).get("periods") or []
+    for per in periods:
+        ech = str(per.get("echeance", "")).upper()
+        d = issue_date if ech == "J" else issue_date + timedelta(days=1) if ech in ("J1", "J+1") else None
+        if d is None:
+            continue
+        tl = per.get("timelaps") or {}
+        for dom in tl.get("domain_ids") or []:
+            if str(dom.get("domain_id")) != str(dept):
+                continue
+            for ph in dom.get("phenomenon_items") or []:
+                if str(ph.get("phenomenon_id")) == str(phenomenon):
+                    col = int(fnum(ph.get("phenomenon_max_color_id")) or 1)
+                    out[d] = max(out.get(d, 1), col)
+    return out
+
+def fetch_vigilance(issue_date):
+    """Vigilance Météo-France « Orages » (Aude) pour J et J+1, ou None si indisponible."""
+    key = CONFIG.get("mf_api_key")
+    if not key:
+        print("  ⚠ Vigilance Météo-France : pas de clé (EOLMED_MF_API_KEY) → ignorée")
+        return None
     try:
-        dlat = radius_km / 111.0
-        dlon = radius_km / (111.0 * math.cos(math.radians(lat)))
-        ts = int((datetime.utcnow() - timedelta(hours=1)).timestamp() * 1000)
-        resp = requests.get("https://www.blitzortung.org/en/live_lightning_maps.php", params={
-            "bo_page": "live_lightning_maps", "bo_show": "strikes_json", "region": "3",
-            "ts_start": ts,
-            "lat_min": "%.3f" % (lat - dlat), "lat_max": "%.3f" % (lat + dlat),
-            "lon_min": "%.3f" % (lon - dlon), "lon_max": "%.3f" % (lon + dlon),
-        }, timeout=10, headers={"Accept": "application/json"})
-        if resp.status_code == 200:
-            data = resp.json()
-            if isinstance(data, list):
-                return len(data)
-            if isinstance(data, dict) and "count" in data:
-                return int(data["count"])
-    except Exception:
-        pass
-    return None
+        r = requests.get("https://public-api.meteofrance.fr/public/DPVigilance/v1/cartevigilance/encours",
+                         headers={"apikey": key, "accept": "application/json"}, timeout=20)
+        if r.status_code != 200:
+            print("  ⚠ Vigilance Météo-France : HTTP %s" % r.status_code)
+            return None
+        vig = parse_vigilance(r.json(), CONFIG["vigilance_dept"], issue_date)
+        print("  ✅ Vigilance Orages Aude : %s" % (", ".join("%s %s" % (d.strftime("%d/%m"), VIG_NAMES[c]) for d, c in sorted(vig.items())) or "aucune donnée"))
+        return vig or None
+    except Exception as e:
+        print("  ⚠ Vigilance Météo-France indisponible (%s)" % e)
+        return None
 
 # =============================================================================
 # DONNÉES SIMULÉES (--test)
@@ -520,7 +562,7 @@ def mock_marine(times):
 # CONSTRUCTION DU JEU DE DONNÉES HORAIRE
 # =============================================================================
 
-def build_rows(times, atm, src, ec_ws, marine, start_idx):
+def build_rows(times, atm, src, ec_ws, marine, start_idx, vig=None):
     L = CONFIG["limits"]
     rows = []
     for idx in range(start_idx, len(times)):
@@ -538,7 +580,8 @@ def build_rows(times, atm, src, ec_ws, marine, start_idx):
         wgL = gust_at(ws10, wg10, wsL, zL)
         wgH = gust_at(ws10, wg10, wsH, zH)
         hs = fnum(mg("wave_height"))
-        ltg = calc_lightning_level(g("cape"), g("weather_code"))
+        vday = (vig or {}).get(dt.date())
+        ltg = calc_lightning_level(g("cape"), g("weather_code"), vday)
         lead = idx - start_idx
         # confiance : échéance + accord AROME / ECMWF
         diff = None
@@ -569,7 +612,7 @@ def build_rows(times, atm, src, ec_ws, marine, start_idx):
             "moss_lim": moss_lim, "moss_ratio": moss_ratio,
             "moss_st": status_of(moss_ratio, 1.0) if moss_ratio is not None else None,
             "t2m": g("temperature_2m"), "vis": g("visibility"), "prec": g("precipitation"),
-            "cape": g("cape"), "ltg": ltg,
+            "cape": g("cape"), "ltg": ltg, "ltg_why": ltg_reason(g("cape"), g("weather_code"), vday),
             "hs": hs, "hmax": hs * 1.86 if hs is not None else None,
             "wdir": mg("wave_direction"), "tp": tp, "tm": mg("wave_period"),
             "wwh": mg("wind_wave_height"), "wwdir": mg("wind_wave_direction"), "wwp": mg("wind_wave_period"),
@@ -594,7 +637,7 @@ def daily_summary(rows, lat, lon, max_days=10):
         vals = lambda k: [fnum(r[k]) for r in base if fnum(r[k]) is not None]
         mx = lambda k: max(vals(k), default=None)
         avg = lambda k: (sum(vals(k)) / len(vals(k))) if vals(k) else None
-        ltg = max([r["ltg"] for r in base], key=lambda x: LTG_RANK[x]) if base else "NIL"
+        ltg = max([r["ltg"] for r in base], key=lambda x: LTG_RANK[x]) if base else "LOW"
         op = sum(1 for r in work if r["status"] == 0) if work else None
         # nombre d'heures de travail couvertes (pas horaire supposé ; 3 h / 6 h au-delà de 48 h)
         cover = len(work)
@@ -643,7 +686,8 @@ def build_charts(rows, width_cm, height_cm, short_until):
     zL, zH = CONFIG["h_low"], CONFIG["h_high"]
     dts = [r["dt"] for r in rows]
     nan = float("nan")
-    num = lambda k: [fnum(r[k]) if fnum(r[k]) is not None else nan for r in rows]
+    # heures de travail uniquement : la nuit n'est pas tracée (courbes interrompues, fond grisé)
+    num = lambda k: [fnum(r[k]) if (r["work"] and fnum(r[k]) is not None) else nan for r in rows]
     hs, hmax, moss = num("hs"), num("hmax"), num("moss_lim")
     wsL, wgL, wsH = num("wsL"), num("wgL"), num("wsH")
 
@@ -695,7 +739,7 @@ def build_charts(rows, width_cm, height_cm, short_until):
     top1 = max([x for x in hmax if x == x] or [1]) * 1.1
     ax1.set_ylim(0, min(max(L["hs"] * 1.4, top1), 5.0))
     ax1.legend(loc="lower right", bbox_to_anchor=(1.0, 1.0), fontsize=6.3, frameon=False, ncol=3, borderaxespad=0.1)
-    ax1.set_title("Significant wave height (grey = outside working hours %s)" % work_label(),
+    ax1.set_title("Significant wave height — working hours %s only (grey = night, not plotted)" % work_label(),
                   loc="left", fontsize=8, fontweight="bold", color=EM_TEXT, pad=2)
     if short_until is not None:
         ax1.text(short_until, ax1.get_ylim()[1], " ECMWF → ", fontsize=6, color=EM_MUTED, va="top", ha="left")
@@ -782,7 +826,7 @@ def fmt_time(dt):
     return dt.strftime("%a %H:%M") if dt else "—"
 
 def synopsis(rows, days):
-    r24 = rows[:24]
+    r24 = [r for r in rows if r["work"] and r["lead"] < 36][:12]
     if not r24:
         return "No data."
     zL = CONFIG["h_low"]
@@ -796,8 +840,8 @@ def synopsis(rows, days):
     d_main = max(set(dirs), key=dirs.count) if dirs else "—"
     degs = [fnum(r["dir"]) for r in r24 if fnum(r["dir"]) is not None and deg_to_card(r["dir"]) == d_main]
     d_deg = (" (≈%d°)" % int(round(sum(degs) / len(degs)))) if degs else ""
-    txt = ("<b>Next 24 h:</b> %s wind blowing from the %s%s, mean %.0f m/s (%.0f kn) at %d m, gusts up to %.0f m/s (%.0f kn). "
-           "Sea %s, Hs max %.1f m. " % (bft(ws).capitalize(), d_main, d_deg, ws, ws * MS_TO_KT, zL,
+    txt = ("<b>Next working hours (%s, %s):</b> %s wind blowing from the %s%s, mean %.0f m/s (%.0f kn) at %d m, gusts up to %.0f m/s (%.0f kn). "
+           "Sea %s, Hs max %.1f m. " % (r24[0]["dt"].strftime("%a %d/%m"), work_label(), bft(ws).capitalize(), d_main, d_deg, ws, ws * MS_TO_KT, zL,
                                         wg, wg * MS_TO_KT, sea, hs))
     out = []
     for d in days[1:4]:
@@ -898,13 +942,12 @@ def build_pdf(rows, days, meta, output_path):
 
     # ---------- bandeau foudre ----------
     ltg = meta["ltg_now"]
-    ltg_txt = {"NIL": "NIL — no thunderstorm risk", "LOW": "LOW — monitor conditions",
-               "MED": "MEDIUM — thunderstorms possible", "HIGH": "HIGH — thunderstorm risk, stop exposed operations"}[ltg]
+    ltg_txt = {"LOW": "LOW — no thunderstorm expected", "MODERATE": "MODERATE — thunderstorms possible, monitor",
+               "HIGH": "HIGH — thunderstorm risk, stop exposed operations"}[ltg]
     nxt = meta["ltg_next"]
-    right = ("Next 48 h max: %s%s" % (nxt[0], (" (" + fmt_time(nxt[1]) + ")") if nxt[1] else ""))
-    right += "  ·  " + (("%d strike(s) < %d km last hour (Blitzortung)" % (meta["strikes"], CONFIG["lightning_radius_km"]))
-                        if meta["strikes"] is not None else "based on CAPE / WMO weather codes")
-    col = _hex({"NIL": "#5B6478", "LOW": "#1B3A8C", "MED": "#E07B00", "HIGH": EM_RED}[ltg])
+    right = ("Next 48 h (working hours) max: %s%s" % (nxt[0], (" (" + fmt_time(nxt[1]) + ")") if nxt[1] else ""))
+    right += "  ·  " + meta["vig_txt"]
+    col = _hex({"LOW": "#5B6478", "MODERATE": "#E07B00", "HIGH": EM_RED}[ltg])
     band = Table([[P("LIGHTNING  ·  " + ltg_txt, 8.5, True, WHITE), P(right, 7, False, WHITE, TA_RIGHT)]],
                  colWidths=[W * 0.5, W * 0.5])
     band.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), col), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -922,7 +965,7 @@ def build_pdf(rows, days, meta, output_path):
     page1 += [Spacer(1, 0.18 * cm)]
 
     # ---------- tuiles KPI : prochaines 24 h, heures travaillées ----------
-    r24 = [r for r in rows[:24] if r["work"]] or rows[:24]
+    r24 = [r for r in rows if r["work"] and r["lead"] < 36][:12] or rows[:12]
     def avg_of(k):
         x = [fnum(r[k]) for r in r24 if fnum(r[k]) is not None]
         return sum(x) / len(x) if x else None
@@ -970,6 +1013,7 @@ def build_pdf(rows, days, meta, output_path):
     page1 += [tt, Spacer(1, 0.2 * cm)]
 
     # ---------- synthèse journalière (heures travaillées) ----------
+    days = [d for d in days if d["work_hours"]]   # pas de colonne pour un jour sans heure de travail restante
     nd = len(days)
     lw = 4.1 * cm
     dw = (W - lw) / max(1, nd)
@@ -1014,7 +1058,7 @@ def build_pdf(rows, days, meta, output_path):
     key = ("<b>How to read:</b> "
            "<font color='%s'><b>green</b></font> &lt; %d%% of limit · <font color='%s'><b>amber</b></font> %d–100%% · "
            "<font color='%s'><b>red</b></font> limit reached. "
-           "<b>Limits</b>: Hs %.1f m · gust %d m %d m/s · mean wind %d m %d m/s · lightning MED/HIGH. "
+           "<b>Limits</b>: Hs %.1f m · gust %d m %d m/s · mean wind %d m %d m/s · lightning HIGH. "
            "<b>MOSS</b> = Hs as %% of the max operating Hs for the forecast Tp (Table 18). "
            "Daily values are computed over working hours %s: wind = average (max in brackets). "
            "<b>Workable hours</b> = hours between %s where every limit is met (e.g. 5 h / 12)."
@@ -1041,9 +1085,9 @@ def build_pdf(rows, days, meta, output_path):
     # ---------- page 2 : légende complète AVANT le tableau ----------
     leg = [
         "<b>Colour code</b> — green: below %d%% of limit · amber: %d–100%% of limit · red: limit reached. "
-        "Limits: Hs %.1f m · gust %d m %d m/s · mean wind %d m %d m/s · lightning MED/HIGH · MOSS: Hs ≥ max operating Hs for Tp. "
+        "Limits: Hs %.1f m · gust %d m %d m/s · mean wind %d m %d m/s · lightning HIGH · MOSS: Hs ≥ max operating Hs for Tp. "
         "First cell of each row (date) = worst criterion of the hour. <b>Conf</b> (model confidence): green high (≤48 h and AROME/ECMWF agree), "
-        "amber medium, red low (&gt; 96 h). Grey rows = outside working hours %s."
+        "amber medium, red low (&gt; 96 h). The table shows working hours %s only."
         % (CONFIG["warn_ratio"] * 100, CONFIG["warn_ratio"] * 100, L["hs"], zL, L["wgL"], zH, L["wsH"], WL),
         "<b>Columns</b> — Ws = mean wind speed, Wg = gust, number = height above sea (m). Dir = direction the wind / waves come FROM (°, 0 = North, 90 = East). "
         "Hs = significant wave height, Hmax = estimated max wave (1.86 × Hs), Tp = peak period, Tm = mean period. "
@@ -1054,7 +1098,9 @@ def build_pdf(rows, days, meta, output_path):
         "<b>Src</b> — AH: Météo-France AROME France HD 1.5 km · AR: AROME France 2.5 km (hourly, ~2 days, updated every 3 h) · "
         "EC: ECMWF IFS (up to 10 days) · BM: Open-Meteo best match (fallback). Models used for this issue: %s. "
         "<b>Sea</b>: waves %s; sea temperature Météo-France MFWAM, SMOC currents (Open-Meteo Marine). "
-        "<b>Lightning</b>: CAPE (NIL &lt;300, LOW 300–999, MED 1000–2499, HIGH ≥2500 J/kg) or WMO codes 95/96/99. "
+        "<b>Lightning</b> (3 levels): HIGH = thunderstorm forecast by the model (WMO codes 95/96/99) or CAPE ≥1000 J/kg or Météo-France "
+        "vigilance Orages orange/red for the Aude · MODERATE = CAPE 300–999 J/kg or vigilance yellow · LOW otherwise. "
+        "Forecast only: real-time lightning detection is a separate alert service. "
         "Data via open-meteo.com (CC BY 4.0); waves Ifremer/MARC (Licence Ouverte Etalab)." % (meta["models_used_txt"], WAVES_LABEL),
     ]
     legt = Table([[P(x.replace("≤", "&lt;=").replace("≥", "&gt;="), 6.2, False, TEXT, leading=7.6)] for x in leg], colWidths=[W])
@@ -1105,8 +1151,8 @@ def build_pdf(rows, days, meta, output_path):
     def cell(txt, bold=False, color=TEXT):
         return P(txt, 6.2, bold, color, TA_CENTER, 7.1)
 
-    sel = [r for r in rows if r["lead"] <= 48 or (r["lead"] <= 120 and r["dt"].hour % 3 == 0)
-           or r["dt"].hour % 6 == 0]
+    sel = [r for r in rows if r["work"] and (r["lead"] <= 48 or (r["lead"] <= 120 and r["dt"].hour % 3 == 0)
+                                             or r["dt"].hour % 6 == 0)]
     by_day = []
     for r in sel:
         if not by_day or by_day[-1][0] != r["dt"].date():
@@ -1148,7 +1194,7 @@ def build_pdf(rows, days, meta, output_path):
                 cell(v(vis / 1000.0) if vis is not None else "—", vis is not None and vis < 1000,
                      STATUS_FG[2] if vis is not None and vis < 1000 else TEXT),
                 cell(v(r["t2m"])), cell(v(r["sst"], ".1f")), cell(v(r["prec"], ".1f")),
-                cell(r["ltg"], r["ltg"] in ("MED", "HIGH"), STATUS_FG.get(LTG_STATUS[r["ltg"]], TEXT)),
+                cell({"MODERATE": "MOD"}.get(r["ltg"], r["ltg"]), r["ltg"] == "HIGH", STATUS_FG.get(LTG_STATUS[r["ltg"]], TEXT)),
                 cell(v(r["curdir"])), cell(v(r["cur"], ".1f")),
             ]
             table.append(row)
@@ -1209,13 +1255,14 @@ def email_summary(issue_time, ltg_level, days, meta, test):
             "<td style='padding:6px 10px;border-bottom:1px solid #E1E6F0;color:#6B7385'>%s</td>"
             "</tr>" % (lab, bg, fg, verdict, window_txt(d), v(d["hs"], ".1f"), v(d["wgL"]), v(d["wsH"]), why or "&nbsp;"))
     crit = ("GO = at least %d consecutive working hours (%s) with all limits met (Hs &lt; %.1f m, gust %d m &lt; %d m/s, "
-            "mean wind %d m &lt; %d m/s, no MED/HIGH lightning) · LIMITED WINDOW = favourable window shorter than that · "
+            "mean wind %d m &lt; %d m/s, lightning not HIGH) · LIMITED WINDOW = favourable window shorter than that · "
             "NO-GO = no favourable working hour. Wind values = average over working hours. Decision support only — the final go/no-go remains with the "
             "marine coordinator." % (CONFIG["min_window_h"], work_label(), L["hs"], CONFIG["h_low"], L["wgL"], CONFIG["h_high"], L["wsH"]))
     test_html = ("<p style='background:#FFE3A8;color:#7A4B00;padding:6px 10px;font-weight:bold;margin:0 0 10px'>"
                  "NEW VERSION v3 — test until %s — please send your comments and remarks to %s</p>"
                  % (test_end_label(), CONFIG["feedback_to"])) if test else ""
-    ltg_html = ("<p style='margin:0 0 10px'><b>Lightning now:</b> %s</p>" % ltg_level)
+    ltg_html = ("<p style='margin:0 0 10px'><b>Lightning risk now:</b> %s · next 48 h (working hours): %s · %s</p>"
+                % (ltg_level, meta.get("ltg_next", ("LOW", None))[0], meta.get("vig_txt", "")))
     html = (
         "<html><body style='font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#1E2433'>"
         "<div style='border-top:4px solid #1B3A8C;padding-top:8px'>"
@@ -1236,7 +1283,7 @@ def email_summary(issue_time, ltg_level, days, meta, test):
     text = (
         "EolMed offshore weather — operability summary\n"
         "%s · issued %s %s\n%s"
-        "Lightning now: %s\n\n%s\n\n%s\n\n"
+        "Lightning risk now: %s\n\n%s\n\n%s\n\n"
         "Full 10-day forecast in the attached PDF.\nModels: %s\n--\nEolMed MetOcean Reporter (automated)"
     ) % (CONFIG["site_name"], issue_time.strftime("%d/%m/%Y %H:%M"), tz_label(issue_time.date()),
          ("NEW VERSION v3 — test until %s — please send your comments and remarks to %s\n" % (test_end_label(), CONFIG["feedback_to"])) if test else "",
@@ -1247,7 +1294,7 @@ def send_email(pdf_path, issue_time, ltg_level, days, meta):
     h = issue_time.hour
     slot = "05:30" if h < 8 else "11:00" if h < 13 else "16:00" if h < 18 else "21:00"
     test = in_test_phase(issue_time.date())
-    ltg_risk = ltg_level in ("MED", "HIGH") or meta.get("ltg_next", ("NIL", None))[0] in ("MED", "HIGH")
+    ltg_risk = ltg_level == "HIGH" or meta.get("ltg_next", ("LOW", None))[0] == "HIGH"
     subject = "%sEolMed Weather Report — %s %s%s" % ("[TEST v3] " if test else "", issue_time.strftime("%d/%m/%Y"), slot,
                                                    " ⚡" if ltg_risk else "")
     text, html = email_summary(issue_time, ltg_level, days, meta, test)
@@ -1410,7 +1457,7 @@ def main():
         print("  Mode TEST — données simulées")
         sources, base_times = mock_sources()
         marine = mock_marine(base_times)
-        strikes = None
+        vig = {issue_time.date(): 2}   # simulation : vigilance jaune aujourd'hui
     else:
         print("  [1/3] Atmosphère — AROME HD / AROME / ECMWF (Open-Meteo)...")
         sources = fetch_atmosphere(lat, lon, tz)
@@ -1424,25 +1471,25 @@ def main():
                     marine.setdefault(k, {}).update(wav[k])
                 global WAVES_LABEL
                 WAVES_LABEL = "Ifremer WAVEWATCH III (MARC, 6 days), then Météo-France MFWAM"
-        print("  [3/3] Foudre — Blitzortung...")
-        strikes = fetch_blitzortung(lat, lon, CONFIG["lightning_radius_km"])
-        print("  %s" % ("✅ Blitzortung : %d impact(s)" % strikes if strikes is not None
-                        else "⚠ Blitzortung non disponible → CAPE / codes OMM"))
+        print("  [3/3] Foudre — vigilance Météo-France Orages (Aude)...")
+        vig = fetch_vigilance(issue_time.date())
 
     times, atm, src, ec_ws = merge_atmosphere(sources)
     key = issue_time.strftime("%Y-%m-%dT%H:00")
     start_idx = times.index(key) if key in times else 0
-    rows = build_rows(times, atm, src, ec_ws, marine, start_idx)
+    rows = build_rows(times, atm, src, ec_ws, marine, start_idx, vig)
     days = daily_summary(rows, lat, lon)
 
     # foudre courante et prochaine
-    ltg_now = rows[0]["ltg"] if rows else "NIL"
-    if strikes and strikes > 5 and ltg_now == "NIL":
-        ltg_now = "LOW"
-    if strikes and strikes > 20 and LTG_RANK[ltg_now] < 2:
-        ltg_now = "MED"
-    nxt = max(rows[:48], key=lambda r: LTG_RANK[r["ltg"]]) if rows else None
-    ltg_next = (nxt["ltg"], nxt["dt"] if nxt and nxt["ltg"] != "NIL" else None) if nxt else ("NIL", None)
+    ltg_now = rows[0]["ltg"] if rows else "LOW"
+    w48 = [r for r in rows[:48] if r["work"]]
+    nxt = max(w48, key=lambda r: LTG_RANK[r["ltg"]]) if w48 else None
+    ltg_next = (nxt["ltg"], nxt["dt"] if nxt["ltg"] != "LOW" else None) if nxt else ("LOW", None)
+    if vig:
+        vig_txt = "Météo-France vigilance Orages (Aude): " + ", ".join(
+            "%s %s" % ("today" if d == issue_time.date() else "tomorrow", VIG_NAMES[c]) for d, c in sorted(vig.items()))
+    else:
+        vig_txt = "Météo-France vigilance not available · CAPE / model thunderstorm codes"
 
     used = []
     for m, _ in sources:
@@ -1458,7 +1505,7 @@ def main():
     meta = {
         "issue_time": issue_time,
         "issue_label": "%s run · issued %s %s" % (round_h, issue_time.strftime("%a %d %b %Y %H:%M"), tz_label(issue_time.date())),
-        "strikes": strikes, "ltg_now": ltg_now, "ltg_next": ltg_next,
+        "vig": vig, "vig_txt": vig_txt, "ltg_now": ltg_now, "ltg_next": ltg_next,
         "models_used_txt": ", ".join(used),
         "models_short_txt": "%s (0–%s h) · %s (to %d d) · waves: %s" % (
             "/".join(shorts) or "—",

@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""
+EolMed — Alerte orage en temps réel (prototype, 01/12/2026)
+===========================================================
+Source : satellite EUMETSAT MTG-I1, Lightning Imager (LI), produit L2 « Lightning Flashes »
+(collection EO:EUM:DAT:0691 du Data Store EUMETSAT, gratuit avec un compte EUMETSAT).
+
+Principe : cercles autour du site EolMed (43.023°N / 3.320°E)
+  - PRÉ-ALERTE : éclair à moins de 30 km
+  - ALERTE     : éclair à moins de 15 km
+  - FIN        : aucun éclair dans le cercle pendant 30 min (compté en temps observé)
+Un mail part à chaque changement de niveau, et si la surveillance est interrompue
+(données satellite trop anciennes) puis rétablie.
+
+AIDE À LA DÉCISION uniquement : détection satellite (précision de quelques km, retard de
+mise à disposition de plusieurs minutes), sans garantie de service. Ne remplace pas un
+service de détection foudre certifié. Décision finale : coordinateur marine.
+
+Exécution : GitHub Actions (.github/workflows/alerte-orage.yml), déclenché toutes les 5 min
+par cron-job.org. L'état (niveau en cours, éclairs récents) est conservé dans etat_orage.json
+(cache GitHub Actions entre deux passages).
+
+Variables d'environnement :
+  EUMETSAT_CONSUMER_KEY / EUMETSAT_CONSUMER_SECRET   clés API EUMETSAT (secrets GitHub)
+  EOLMED_SMTP_SERVER / _PORT / _USER / _PASSWORD     même boîte d'envoi que le rapport
+  EOLMED_ALERT_TO                                    destinataires des alertes (virgules)
+
+Usage :
+  python3 alerte_orage.py                    # passage normal
+  python3 alerte_orage.py --dry-run          # calcule et affiche le mail, sans envoi
+  python3 alerte_orage.py --simulate         # scénario simulé complet (approche puis fin), sans réseau
+"""
+
+import os, sys, io, json, math, smtplib, argparse, zipfile
+from datetime import datetime, timedelta, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+
+try:
+    from zoneinfo import ZoneInfo
+    PARIS = ZoneInfo("Europe/Paris")
+except Exception:  # pragma: no cover
+    PARIS = timezone(timedelta(hours=1))
+
+CFG = {
+    "lat": 43.023, "lon": 3.320, "site": "EolMed (Gruissan)",
+    "r_pre_km": float(os.environ.get("ORAGE_R_PRE_KM", "30")),
+    "r_alert_km": float(os.environ.get("ORAGE_R_ALERT_KM", "15")),
+    "hold_min": int(os.environ.get("ORAGE_HOLD_MIN", "30")),       # délai de fin d'alerte
+    "stale_min": int(os.environ.get("ORAGE_STALE_MIN", "45")),     # au-delà : surveillance interrompue
+    "lookback_min": 60,                                            # fenêtre de recherche des produits
+    "keep_min": 180,                                               # éclairs conservés dans l'état
+    "collection": "EO:EUM:DAT:0691",                               # MTG LI L2 Lightning Flashes
+    "state_file": os.environ.get("ORAGE_STATE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "etat_orage.json")),
+    "smtp_server": os.environ.get("EOLMED_SMTP_SERVER", "ssl0.ovh.net"),
+    "smtp_port": int(os.environ.get("EOLMED_SMTP_PORT", "587") or 587),
+    "smtp_user": os.environ.get("EOLMED_SMTP_USER", ""),
+    "smtp_password": os.environ.get("EOLMED_SMTP_PASSWORD", ""),
+    "to": [x.strip() for x in os.environ.get("EOLMED_ALERT_TO", "").split(",") if x.strip()],
+    "web": "https://alterpro12.github.io/eolmed-meteo/",
+}
+
+LEVELS = ["CALME", "PRE-ALERTE", "ALERTE"]
+LI_EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+# =============================================================================
+# Géométrie
+# =============================================================================
+
+def dist_km(lat1, lon1, lat2, lon2):
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+def bearing(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dl = math.radians(lon2 - lon1)
+    x = math.sin(dl) * math.cos(p2)
+    y = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+    return (math.degrees(math.atan2(x, y)) + 360) % 360
+
+def card_fr(deg):
+    names = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSO", "SO", "OSO", "O", "ONO", "NO", "NNO"]
+    return names[int((deg % 360) / 22.5 + 0.5) % 16]
+
+def iso(dt):
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def parse_iso(s):
+    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+def hl(dt):
+    """Heure locale de Paris, HH:MM."""
+    return dt.astimezone(PARIS).strftime("%H:%M")
+
+# =============================================================================
+# Données MTG-LI (EUMETSAT Data Store)
+# =============================================================================
+
+def parse_lfl_netcdf(raw, lat0, lon0, radius_km):
+    """Lit un fichier BODY LI-2-LFL (octets). Retourne [(temps, lat, lon, dist_km)] dans le rayon."""
+    import numpy as np
+    import netCDF4
+    out = []
+    with netCDF4.Dataset("lfl.nc", mode="r", memory=raw) as ds:
+        if "latitude" not in ds.variables:
+            return out
+        lat = np.ma.filled(ds.variables["latitude"][:].astype("f8"), np.nan)
+        lon = np.ma.filled(ds.variables["longitude"][:].astype("f8"), np.nan)
+        tv = "flash_time" if "flash_time" in ds.variables else None
+        if tv is None:
+            return out
+        sec = np.ma.filled(ds.variables[tv][:].astype("f8"), np.nan)
+    ok = np.isfinite(lat) & np.isfinite(lon) & np.isfinite(sec) & (np.abs(sec) < 1e10)
+    # pré-filtre rapide en degrés, puis distance exacte
+    dlat = radius_km / 111.0 + 0.05
+    dlon = radius_km / (111.0 * math.cos(math.radians(lat0))) + 0.05
+    ok &= (np.abs(lat - lat0) <= dlat) & (np.abs(lon - lon0) <= dlon)
+    for la, lo, s in zip(lat[ok], lon[ok], sec[ok]):
+        d = dist_km(lat0, lon0, float(la), float(lo))
+        if d <= radius_km:
+            out.append((LI_EPOCH + timedelta(seconds=float(s)), float(la), float(lo), d))
+    return out
+
+def fetch_new_flashes(state, now):
+    """Télécharge les produits LFL pas encore traités. Retourne (éclairs, fin_données_la_plus_récente)."""
+    import eumdac
+    key, secret = os.environ.get("EUMETSAT_CONSUMER_KEY", ""), os.environ.get("EUMETSAT_CONSUMER_SECRET", "")
+    if not key or not secret:
+        raise RuntimeError("clés EUMETSAT absentes (EUMETSAT_CONSUMER_KEY / EUMETSAT_CONSUMER_SECRET)")
+    ds = eumdac.DataStore(eumdac.AccessToken((key, secret)))
+    coll = ds.get_collection(CFG["collection"])
+    start = now - timedelta(minutes=CFG["lookback_min"])
+    seen = state.setdefault("seen", {})
+    flashes, newest = [], None
+    for p in coll.search(dtstart=start.replace(tzinfo=None), dtend=now.replace(tzinfo=None)):
+        end = p.sensing_end
+        end = end.replace(tzinfo=timezone.utc) if end.tzinfo is None else end
+        newest = end if newest is None or end > newest else newest
+        pid = str(p)
+        if pid in seen:
+            continue
+        bodies = [e for e in p.entries if "BODY" in os.path.basename(e) and e.endswith(".nc")]
+        n = 0
+        for entry in bodies:
+            with p.open(entry=entry) as f:
+                raw = f.read()
+            if raw[:2] == b"PK":   # archive zip (selon la version du Data Store)
+                with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                    raw = z.read([m for m in z.namelist() if m.endswith(".nc")][0])
+            got = parse_lfl_netcdf(raw, CFG["lat"], CFG["lon"], CFG["r_pre_km"])
+            flashes += got
+            n += len(got)
+        seen[pid] = iso(end)
+        print("  produit %s (fin %s) : %d éclair(s) < %d km" % (pid[-40:], hl(end), n, CFG["r_pre_km"]))
+    return flashes, newest
+
+# =============================================================================
+# Logique d'alerte
+# =============================================================================
+
+def load_state():
+    try:
+        with open(CFG["state_file"], encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+def save_state(state):
+    with open(CFG["state_file"], "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1, ensure_ascii=False)
+
+def update(state, new_flashes, newest, now):
+    """Met à jour l'état ; retourne la liste des événements à notifier."""
+    events = []
+    fl = state.setdefault("flashes", [])
+    for t, la, lo, d in new_flashes:
+        fl.append([iso(t), round(la, 4), round(lo, 4), round(d, 1)])
+    keep_from = now - timedelta(minutes=CFG["keep_min"])
+    state["flashes"] = fl = sorted([x for x in fl if parse_iso(x[0]) >= keep_from])
+    state["seen"] = {k: v for k, v in state.get("seen", {}).items() if parse_iso(v) >= keep_from}
+    if newest is not None:
+        if not state.get("data_end") or newest > parse_iso(state["data_end"]):
+            state["data_end"] = iso(newest)
+
+    # --- surveillance interrompue / rétablie
+    data_end = parse_iso(state["data_end"]) if state.get("data_end") else None
+    age = (now - data_end).total_seconds() / 60 if data_end else None
+    stale = age is None or age > CFG["stale_min"]
+    was_stale = state.get("stale", False)
+    if stale and not was_stale and state.get("initialised"):
+        events.append(("PANNE", None))
+    if not stale and was_stale and state.get("initialised"):
+        events.append(("RETABLI", None))
+    state["stale"] = stale
+    state["age_min"] = round(age, 1) if age is not None else None
+
+    # --- niveau, compté en temps observé (fin des données) pour neutraliser le retard satellite
+    ref = data_end or now
+    recent = [x for x in fl if parse_iso(x[0]) >= ref - timedelta(minutes=CFG["hold_min"])]
+    dmin = min([x[3] for x in recent], default=None)
+    level = ("ALERTE" if dmin is not None and dmin <= CFG["r_alert_km"]
+             else "PRE-ALERTE" if dmin is not None and dmin <= CFG["r_pre_km"] else "CALME")
+    old = state.get("level", "CALME")
+    if level != old and (state.get("initialised") or level != "CALME"):
+        events.append((level, old))
+        state["since"] = iso(now)
+    state["level"] = level
+    state["initialised"] = True
+    return events
+
+def summary(state, now):
+    """Résumé des éclairs récents pour le mail."""
+    fl = state.get("flashes", [])
+    data_end = parse_iso(state["data_end"]) if state.get("data_end") else now
+    win = [x for x in fl if parse_iso(x[0]) >= data_end - timedelta(minutes=CFG["hold_min"])]
+    s = {"n30": len(win), "n_alert": sum(1 for x in win if x[3] <= CFG["r_alert_km"]),
+         "data_end": data_end, "age": state.get("age_min")}
+    if win:
+        near = min(win, key=lambda x: x[3])
+        last = max(win, key=lambda x: x[0])
+        s["near_d"], s["near_t"] = near[3], parse_iso(near[0])
+        s["near_dir"] = card_fr(bearing(CFG["lat"], CFG["lon"], near[1], near[2]))
+        s["last_t"], s["last_d"] = parse_iso(last[0]), last[3]
+        # tendance : distance moyenne des 10 dernières minutes vs les 10 précédentes
+        a = [x[3] for x in win if parse_iso(x[0]) >= data_end - timedelta(minutes=10)]
+        b = [x[3] for x in win if data_end - timedelta(minutes=20) <= parse_iso(x[0]) < data_end - timedelta(minutes=10)]
+        if a and b:
+            diff = sum(a) / len(a) - sum(b) / len(b)
+            s["trend"] = "se rapproche" if diff < -3 else "s'éloigne" if diff > 3 else "stationnaire"
+    return s
+
+# =============================================================================
+# Mails
+# =============================================================================
+
+COLORS = {"ALERTE": ("#D4321A", "#FFFFFF"), "PRE-ALERTE": ("#E07B00", "#FFFFFF"), "CALME": ("#2E9E50", "#FFFFFF"),
+          "PANNE": ("#5B6478", "#FFFFFF"), "RETABLI": ("#1B3A8C", "#FFFFFF")}
+
+def compose(event, old, state, now):
+    s = summary(state, now)
+    R1, R2, H = int(CFG["r_alert_km"]), int(CFG["r_pre_km"]), CFG["hold_min"]
+    near = ("%.0f km au %s du site (%s)" % (s["near_d"], s["near_dir"], hl(s["near_t"]))) if s.get("near_d") is not None else "—"
+    if event == "ALERTE":
+        subj = "⚡ ALERTE ORAGE EolMed — éclair à %.0f km (%s)" % (s["near_d"], hl(s["near_t"]))
+        head = "ALERTE — éclair à moins de %d km du site" % R1
+        action = ("Arrêt des travaux exposés (hauteur, nacelle, pont) et mise à l'abri selon la procédure du site. "
+                  "Fin d'alerte après %d min sans éclair à moins de %d km." % (H, R1))
+    elif event == "PRE-ALERTE" and old == "ALERTE":
+        subj = "EolMed — fin d'alerte orage, pré-alerte maintenue"
+        head = "Fin d'alerte — plus d'éclair à moins de %d km depuis %d min, mais encore à moins de %d km" % (R1, H, R2)
+        action = "Reprise possible selon décision du coordinateur marine. Activité orageuse encore proche : rester prêt au repli."
+    elif event == "PRE-ALERTE":
+        subj = "⚡ Pré-alerte orage EolMed — éclair à %.0f km (%s)" % (s["near_d"], hl(s["near_t"]))
+        head = "PRÉ-ALERTE — éclair à moins de %d km du site" % R2
+        action = "Préparer le repli et surveiller. L'alerte sera donnée si un éclair est détecté à moins de %d km." % R1
+    elif event == "CALME":
+        subj = "EolMed — fin d'alerte orage"
+        head = "Fin d'alerte — aucun éclair à moins de %d km depuis %d min" % (R2, H)
+        action = "Reprise possible selon décision du coordinateur marine."
+    elif event == "PANNE":
+        subj = "⚠ EolMed — surveillance foudre interrompue"
+        head = "Surveillance interrompue — données satellite indisponibles ou en retard (%s min)" % (s["age"] if s["age"] is not None else "?")
+        action = "Pas d'alerte automatique tant que ce n'est pas rétabli : surveiller le ciel et la carte orages de la page EolMed."
+    else:  # RETABLI
+        subj = "EolMed — surveillance foudre rétablie"
+        head = "Surveillance rétablie — niveau actuel : %s" % state.get("level", "CALME")
+        action = "Les alertes automatiques reprennent."
+    lines = [
+        ("Niveau", head),
+        ("Éclair le plus proche (%d dernières min)" % H, near),
+        ("Éclairs < %d km / < %d km (%d min)" % (R2, R1, H), "%d / %d" % (s["n30"], s["n_alert"])),
+        ("Évolution", s.get("trend", "—")),
+        ("Données satellite jusqu'à", "%s (retard %s min)" % (hl(s["data_end"]), s["age"] if s["age"] is not None else "?")),
+        ("Conduite à tenir", action),
+    ]
+    bg, fg = COLORS.get(event, COLORS["RETABLI"])
+    rows = "".join("<tr><td style='padding:5px 10px;color:#6B7385;vertical-align:top'>%s</td>"
+                   "<td style='padding:5px 10px;font-weight:%s'>%s</td></tr>" % (a, "bold" if i in (0, 5) else "normal", b)
+                   for i, (a, b) in enumerate(lines))
+    foot = ("Aide à la décision — détection satellite EUMETSAT MTG Lightning Imager (précision de quelques km, données "
+            "disponibles avec plusieurs minutes de retard), sans garantie de service ; ne remplace pas un service de détection "
+            "foudre certifié. Décision finale : coordinateur marine. Cercles : pré-alerte %d km, alerte %d km, fin après %d min "
+            "sans éclair. Site %.3f°N %.3f°E." % (R2, R1, H, CFG["lat"], CFG["lon"]))
+    html = ("<html><body style='font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#1E2433'>"
+            "<div style='background:%s;color:%s;padding:10px 12px;font-size:16px;font-weight:bold'>%s</div>"
+            "<table style='border-collapse:collapse;margin:8px 0;font-size:13px'>%s</table>"
+            "<p>Carte orages en direct : <a href='%s'>%s</a></p>"
+            "<p style='color:#6B7385;font-size:11px'>%s<br/>Envoyé à %s (heure de Paris) · EolMed alerte orage (automatique)</p>"
+            "</body></html>") % (bg, fg, subj, rows, CFG["web"], CFG["web"], foot, now.astimezone(PARIS).strftime("%d/%m/%Y %H:%M"))
+    text = subj + "\n\n" + "\n".join("%s : %s" % x for x in lines) + "\n\nCarte : %s\n\n%s\n" % (CFG["web"], foot)
+    return subj, text, html
+
+def send(subj, text, html):
+    if not CFG["to"]:
+        print("  ⚠ EOLMED_ALERT_TO vide : mail non envoyé")
+        return
+    msg = MIMEMultipart("alternative")
+    msg["From"], msg["To"], msg["Subject"] = CFG["smtp_user"], ", ".join(CFG["to"]), subj
+    msg["X-Priority"] = "1"
+    msg.attach(MIMEText(text, "plain", "utf-8"))
+    msg.attach(MIMEText(html, "html", "utf-8"))
+    with smtplib.SMTP(CFG["smtp_server"], CFG["smtp_port"], timeout=30) as s:
+        s.ehlo(); s.starttls(); s.ehlo()
+        s.login(CFG["smtp_user"], CFG["smtp_password"])
+        s.sendmail(CFG["smtp_user"], CFG["to"], msg.as_string())
+    print("  ✅ mail envoyé : %s" % subj)
+
+# =============================================================================
+# Simulation (sans réseau)
+# =============================================================================
+
+def simulate():
+    """Orage arrivant de l'ouest à ~40 km/h, passant à 5 km du site, puis s'éloignant."""
+    state = {}
+    t0 = datetime(2026, 7, 15, 12, 0, tzinfo=timezone.utc)
+    out = []
+    for step in range(0, 30):                      # passages toutes les 5 min pendant 2 h 30
+        now = t0 + timedelta(minutes=5 * step)
+        data_end = now - timedelta(minutes=8)      # retard satellite simulé
+        fl = []
+        if step < 14:                              # l'orage produit des éclairs pendant ~70 min
+            for k in range(5):
+                tt = data_end - timedelta(minutes=k)
+                x_km = -45 + 40 * (tt - t0).total_seconds() / 3600.0     # position est-ouest
+                la = CFG["lat"] + 5 / 111.0
+                lo = CFG["lon"] + x_km / (111.0 * math.cos(math.radians(CFG["lat"])))
+                fl.append((tt, la, lo, dist_km(CFG["lat"], CFG["lon"], la, lo)))
+        if 18 <= step <= 27:
+            data_end = None                        # panne de données simulée
+            fl = []
+        ev = update(state, fl, data_end, now)
+        for e, old in ev:
+            subj, text, html = compose(e, old, state, now)
+            out.append((now, subj))
+            print("%s  %-11s  %s" % (hl(now), state["level"], subj))
+    return out
+
+# =============================================================================
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="n'envoie pas de mail")
+    ap.add_argument("--simulate", action="store_true", help="scénario simulé, sans réseau")
+    args = ap.parse_args()
+    if args.simulate:
+        simulate()
+        return
+    now = datetime.now(timezone.utc)
+    state = load_state()
+    print("EolMed alerte orage — %s (Paris) — niveau précédent : %s" % (hl(now), state.get("level", "—")))
+    try:
+        fl, newest = fetch_new_flashes(state, now)
+    except Exception as e:
+        print("  ⚠ données MTG-LI indisponibles : %s" % e)
+        fl, newest = [], None
+    events = update(state, fl, newest, now)
+    print("  niveau : %s · données jusqu'à %s · retard %s min · %d éclair(s) < %d km en mémoire"
+          % (state["level"], hl(parse_iso(state["data_end"])) if state.get("data_end") else "—",
+             state.get("age_min"), len(state["flashes"]), CFG["r_pre_km"]))
+    for ev, old in events:
+        subj, text, html = compose(ev, old, state, now)
+        if args.dry_run:
+            print("---- (dry-run) ----\n" + text)
+        else:
+            send(subj, text, html)
+    save_state(state)
+
+if __name__ == "__main__":
+    main()

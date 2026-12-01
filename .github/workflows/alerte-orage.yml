@@ -1,0 +1,63 @@
+# Alerte orage EolMed (prototype) — détection foudre satellite EUMETSAT MTG Lightning Imager
+# Déclenchement toutes les 5 min par cron-job.org (workflow_dispatch), et en secours par le
+# planificateur GitHub (toutes les 10 min, souvent retardé). Aucun ordinateur allumé nécessaire.
+# L'état (niveau en cours, éclairs récents) passe d'un passage à l'autre par le cache GitHub Actions.
+# Secrets : EUMETSAT_CONSUMER_KEY, EUMETSAT_CONSUMER_SECRET, EOLMED_ALERT_TO,
+#           EOLMED_SMTP_SERVER, EOLMED_SMTP_PORT, EOLMED_SMTP_USER, EOLMED_SMTP_PASSWORD
+name: Alerte orage EolMed
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Calculer sans envoyer de mail"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: eolmed-alerte-orage
+  cancel-in-progress: false
+
+jobs:
+  surveiller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: report/requirements-orage.txt
+      - run: pip install -r report/requirements-orage.txt
+      - name: Reprendre l'état précédent
+        uses: actions/cache/restore@v4
+        with:
+          path: report/etat_orage.json
+          key: etat-orage-${{ github.run_id }}
+          restore-keys: etat-orage-
+      - name: Vérifier les éclairs autour du site
+        working-directory: report
+        env:
+          TZ: Europe/Paris
+          EUMETSAT_CONSUMER_KEY: ${{ secrets.EUMETSAT_CONSUMER_KEY }}
+          EUMETSAT_CONSUMER_SECRET: ${{ secrets.EUMETSAT_CONSUMER_SECRET }}
+          EOLMED_ALERT_TO: ${{ secrets.EOLMED_ALERT_TO }}
+          EOLMED_SMTP_SERVER: ${{ secrets.EOLMED_SMTP_SERVER }}
+          EOLMED_SMTP_PORT: ${{ secrets.EOLMED_SMTP_PORT }}
+          EOLMED_SMTP_USER: ${{ secrets.EOLMED_SMTP_USER }}
+          EOLMED_SMTP_PASSWORD: ${{ secrets.EOLMED_SMTP_PASSWORD }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then python alerte_orage.py --dry-run; else python alerte_orage.py; fi
+      - name: Enregistrer l'état
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: report/etat_orage.json
+          key: etat-orage-${{ github.run_id }}
