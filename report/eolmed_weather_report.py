@@ -1492,7 +1492,7 @@ def main():
         vig_txt = "Météo-France vigilance Orages (Aude): " + ", ".join(
             "%s %s" % ("today" if d == issue_time.date() else "tomorrow", VIG_NAMES[c]) for d, c in sorted(vig.items()))
     else:
-        vig_txt = "Météo-France vigilance not available · CAPE / model thunderstorm codes"
+        vig_txt = "based on CAPE and model thunderstorm codes"
 
     used = []
     for m, _ in sources:

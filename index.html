@@ -468,6 +468,7 @@ async function loadRadar(){
     const host = j.host, past = (j.radar && j.radar.past) || [];
     radarFrames = past.slice(-7).map(f => ({t:f.time*1000, url:host + f.path + "/256/{z}/{x}/{y}/2/1_1.png"}));
   }catch(e){ radarFrames = []; }
+  document.getElementById("ltgTime").style.display = radarFrames.length ? "flex" : "none";
   const sl = document.getElementById("ltgSlider");
   sl.max = Math.max(0, radarFrames.length - 1); sl.value = sl.max;
   showFrame(radarFrames.length - 1, true);
@@ -554,19 +555,19 @@ async function loadLtg(){
   const box = document.getElementById("ltgStatus"), bar = document.getElementById("alertBar");
   let st;
   try { const r = await fetch(STATUS_URL + "?t=" + Date.now(), {cache:"no-store"}); if(!r.ok) throw 0; st = await r.json(); }
-  catch(e){ box.textContent = "Surveillance foudre : en attente des premières données satellite."; bar.style.display="none"; return; }
+  catch(e){ box.textContent = "Surveillance foudre : mise à jour en cours…"; bar.style.display="none"; return; }
   const now = Date.now(), ref = st.data_end ? new Date(st.data_end).getTime() : now;
   lastSt = st;
   if(!playTimer && (frameIdx < 0 || frameIdx >= radarFrames.length - 1)) drawFlashes(null);
   const old = (now - new Date(st.updated).getTime())/60000;
   const n = (st.flashes||[]).length, near = n ? Math.min(...st.flashes.map(f=>f[3])) : null;
   let txt;
-  if(st.stale || old > 60) txt = "⚠ <b>Surveillance interrompue</b> — données satellite indisponibles ou en retard. Pas d'alerte automatique.";
+  if(st.stale || old > 60) txt = "⏳ <b>Mise à jour des données satellite en cours</b> — pas d'alerte automatique pendant ce délai.";
   else if(st.ring_km) txt = "⚡ <b>Lightning Proximity Alert — " + st.ring_km + " km perimeter</b> · éclair le plus proche à " + near.toFixed(0) + " km";
   else txt = "✅ <b>All clear</b> — aucun éclair à moins de 90 km depuis " + st.hold_min + " min";
   const pnl = document.getElementById("ltgPanel");
   if(pnl){ const col = (st.stale||old>60) ? "#C9CFDB" : st.ring_km ? RING_COL[st.ring_km] : "#34C759";
-    const lvl = (st.stale||old>60) ? "Surveillance interrompue" : st.ring_km ? "⚡ ALERTE " + st.ring_km + " km" : "✓ ALL CLEAR";
+    const lvl = (st.stale||old>60) ? "⏳ Mise à jour en cours" : st.ring_km ? "⚡ ALERTE " + st.ring_km + " km" : "✓ ALL CLEAR";
     pnl.innerHTML = '<div class="lvl" style="color:'+col+'">'+lvl+'</div>' +
       (near!=null ? 'Éclair le plus proche : <b>'+near.toFixed(0)+' km</b><br>' : 'Aucun éclair &lt; 90 km (60 min)<br>') +
       '<span class="dim">Satellite '+(st.data_end?hm(st.data_end):"—")+' · vérifié '+hm(st.updated)+'</span>'; }
