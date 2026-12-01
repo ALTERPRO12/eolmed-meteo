@@ -1082,7 +1082,7 @@ def build_pdf(rows, days, meta, output_path):
         story.append(P("[Charts unavailable: %s]" % e, 7, False, MUTED))
     story += [Spacer(1, 0.1 * cm), syn, PageBreak()]
 
-    # ---------- page 2 : légende complète AVANT le tableau ----------
+    # ---------- légende complète du tableau (affichée sous le tableau) ----------
     leg = [
         "<b>Colour code</b> — green: below %d%% of limit · amber: %d–100%% of limit · red: limit reached. "
         "Limits: Hs %.1f m · gust %d m %d m/s · mean wind %d m %d m/s · lightning HIGH · MOSS: Hs ≥ max operating Hs for Tp. "
@@ -1107,7 +1107,7 @@ def build_pdf(rows, days, meta, output_path):
     legt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), GREY), ("LINEBEFORE", (0, 0), (0, -1), 2.5, NAVY),
                               ("LEFTPADDING", (0, 0), (-1, -1), 6), ("TOPPADDING", (0, 0), (-1, -1), 1.2),
                               ("BOTTOMPADDING", (0, 0), (-1, -1), 1.2)]))
-    story += [legt, Spacer(1, 0.2 * cm)]
+    # (légende placée APRÈS le tableau — demande du 01/12/2026)
 
     # ---------- tableau détaillé : un bloc par jour, en-têtes répétés ----------
     groups = [("", 3), ("WIND (m/s)", 7), ("TOTAL SEA", 6), ("WIND WAVES", 3), ("SWELL", 3),
@@ -1219,6 +1219,7 @@ def build_pdf(rows, days, meta, output_path):
         t.setStyle(TableStyle(tcmds))
         story += [t, Spacer(1, 0.15 * cm)]
 
+    story += [Spacer(1, 0.1 * cm), KeepTogether([P("<b>How to read the table</b>", 7.5, True, NAVY), Spacer(1, 0.05 * cm), legt])]
     doc.build(story)
     return output_path
 
