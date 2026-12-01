@@ -22,7 +22,8 @@ par cron-job.org. L'état (niveau en cours, éclairs récents) est conservé dan
 (cache GitHub Actions entre deux passages).
 
 Variables d'environnement :
-  EUMETSAT_CONSUMER_KEY / EUMETSAT_CONSUMER_SECRET   clés API EUMETSAT (secrets GitHub)
+  EUMDAC_USER / EUMDAC_PW                            identifiant + mot de passe EUMETSAT (secrets GitHub)
+  (EUMETSAT_CONSUMER_KEY / _SECRET : ancienne méthode, refusée depuis la migration OAuth2 d'EUMETSAT)
   EOLMED_SMTP_SERVER / _PORT / _USER / _PASSWORD     même boîte d'envoi que le rapport
   EOLMED_ALERT_TO                                    destinataires des alertes (virgules)
   EOLMED_MF_API_KEY                                  clé API Météo-France (vigilance)
@@ -132,6 +133,30 @@ def parse_lfl_netcdf(raw, lat0, lon0, radius_km):
             out.append((LI_EPOCH + timedelta(seconds=float(s)), float(la), float(lo), d))
     return out
 
+def eumetsat_datastore():
+    """Connexion au Data Store EUMETSAT.
+    Méthode actuelle (2026) : identifiant + mot de passe du compte EUMETSAT (OAuth2), secrets
+    EUMDAC_USER / EUMDAC_PW. Repli : anciennes clés « consumer key / secret » si encore valides."""
+    import eumdac
+    user, pw = os.environ.get("EUMDAC_USER", "").strip(), os.environ.get("EUMDAC_PW", "")
+    if user and pw:
+        from eumdac.token import OAuth2Token
+        from eumdac.auth import Creds
+        tok = OAuth2Token().set_credentials(Creds(user=user, pw=pw))
+        try:
+            str(tok)                                   # demande effective du jeton
+            print("  ✅ connexion EUMETSAT (identifiant %s) : OK" % user)
+        except Exception as e:
+            msg = "".join(ch for ch in str(e)[:200] if ch.isprintable()).replace(pw, "***")
+            raise RuntimeError("connexion EUMETSAT refusée pour l'identifiant %s : %s" % (user, msg))
+        return eumdac.DataStore(tok)
+    raw_k, raw_s = os.environ.get("EUMETSAT_CONSUMER_KEY", ""), os.environ.get("EUMETSAT_CONSUMER_SECRET", "")
+    key, secret = "".join(raw_k.split()), "".join(raw_s.split())
+    if not key or not secret:
+        raise RuntimeError("identifiants EUMETSAT absents (EUMDAC_USER / EUMDAC_PW)")
+    key, secret = check_eumetsat_keys(key, secret)
+    return eumdac.DataStore(eumdac.AccessToken((key, secret)))
+
 def check_eumetsat_keys(key, secret):
     """Teste les clés sur le serveur de jetons EUMETSAT ; essaie aussi l'ordre inverse (clés inversées).
     Affiche le code et le message d'erreur du serveur, jamais les clés."""
@@ -155,15 +180,7 @@ def check_eumetsat_keys(key, secret):
 def fetch_new_flashes(state, now):
     """Télécharge les produits LFL pas encore traités. Retourne (éclairs, fin_données_la_plus_récente)."""
     import eumdac
-    raw_k, raw_s = os.environ.get("EUMETSAT_CONSUMER_KEY", ""), os.environ.get("EUMETSAT_CONSUMER_SECRET", "")
-    key, secret = "".join(raw_k.split()), "".join(raw_s.split())    # retire espaces / retours à la ligne copiés
-    # diagnostic sans révéler les clés : longueurs seulement
-    print("  clés EUMETSAT : key %d car. (%d après nettoyage), secret %d car. (%d après nettoyage)"
-          % (len(raw_k), len(key), len(raw_s), len(secret)))
-    if not key or not secret:
-        raise RuntimeError("clés EUMETSAT absentes (EUMETSAT_CONSUMER_KEY / EUMETSAT_CONSUMER_SECRET)")
-    key, secret = check_eumetsat_keys(key, secret)
-    ds = eumdac.DataStore(eumdac.AccessToken((key, secret)))
+    ds = eumetsat_datastore()
     coll = ds.get_collection(CFG["collection"])
     start = now - timedelta(minutes=CFG["lookback_min"])
     seen = state.setdefault("seen", {})

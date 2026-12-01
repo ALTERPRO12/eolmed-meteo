@@ -3,7 +3,7 @@
 # planificateur GitHub (toutes les 10 min, souvent retardé). Aucun ordinateur allumé nécessaire.
 # L'état (niveau en cours, éclairs récents) passe d'un passage à l'autre par le cache GitHub Actions.
 # + vigilance Météo-France orange/rouge sur l'Aude (vent, orages, vagues-submersion, pluie-inondation).
-# Secrets : EUMETSAT_CONSUMER_KEY, EUMETSAT_CONSUMER_SECRET, EOLMED_ALERT_TO, EOLMED_MF_API_KEY,
+# Secrets : EUMDAC_USER, EUMDAC_PW (compte EUMETSAT), EOLMED_ALERT_TO, EOLMED_MF_API_KEY,
 #           EOLMED_SMTP_SERVER, EOLMED_SMTP_PORT, EOLMED_SMTP_USER, EOLMED_SMTP_PASSWORD
 name: Alerte orage EolMed
 
@@ -49,6 +49,8 @@ jobs:
           TZ: Europe/Paris
           EUMETSAT_CONSUMER_KEY: ${{ secrets.EUMETSAT_CONSUMER_KEY }}
           EUMETSAT_CONSUMER_SECRET: ${{ secrets.EUMETSAT_CONSUMER_SECRET }}
+          EUMDAC_USER: ${{ secrets.EUMDAC_USER }}
+          EUMDAC_PW: ${{ secrets.EUMDAC_PW }}
           EOLMED_ALERT_TO: ${{ secrets.EOLMED_ALERT_TO }}
           EOLMED_MF_API_KEY: ${{ secrets.EOLMED_MF_API_KEY }}
           EOLMED_SMTP_SERVER: ${{ secrets.EOLMED_SMTP_SERVER }}
