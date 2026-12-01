@@ -136,7 +136,11 @@ def parse_lfl_netcdf(raw, lat0, lon0, radius_km):
 def fetch_new_flashes(state, now):
     """Télécharge les produits LFL pas encore traités. Retourne (éclairs, fin_données_la_plus_récente)."""
     import eumdac
-    key, secret = os.environ.get("EUMETSAT_CONSUMER_KEY", ""), os.environ.get("EUMETSAT_CONSUMER_SECRET", "")
+    raw_k, raw_s = os.environ.get("EUMETSAT_CONSUMER_KEY", ""), os.environ.get("EUMETSAT_CONSUMER_SECRET", "")
+    key, secret = "".join(raw_k.split()), "".join(raw_s.split())    # retire espaces / retours à la ligne copiés
+    # diagnostic sans révéler les clés : longueurs seulement
+    print("  clés EUMETSAT : key %d car. (%d après nettoyage), secret %d car. (%d après nettoyage)"
+          % (len(raw_k), len(key), len(raw_s), len(secret)))
     if not key or not secret:
         raise RuntimeError("clés EUMETSAT absentes (EUMETSAT_CONSUMER_KEY / EUMETSAT_CONSUMER_SECRET)")
     ds = eumdac.DataStore(eumdac.AccessToken((key, secret)))
