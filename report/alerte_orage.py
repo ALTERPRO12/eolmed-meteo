@@ -64,6 +64,8 @@ CFG = {
     "smtp_user": os.environ.get("EOLMED_SMTP_USER", ""),
     "smtp_password": os.environ.get("EOLMED_SMTP_PASSWORD", ""),
     "to": [x.strip() for x in os.environ.get("EOLMED_ALERT_TO", "").split(",") if x.strip()],
+    # avis techniques (surveillance interrompue / rétablie) : à l'administrateur seulement
+    "admin_to": [x.strip() for x in os.environ.get("EOLMED_ADMIN_TO", "nicolasdalmon@alterproject.fr").split(",") if x.strip()],
     "web": "https://alterpro12.github.io/eolmed-meteo/",
 }
 
@@ -435,12 +437,13 @@ def compose(event, old, state, now):
     text = subj + "\n\n" + "\n".join(lines) + "\n\n" + "\n".join(detail) + "\n\n" + foot + "\n"
     return subj, text, html
 
-def send(subj, text, html):
-    if not CFG["to"]:
+def send(subj, text, html, to=None):
+    to = to or CFG["to"]
+    if not to:
         print("  ⚠ EOLMED_ALERT_TO vide : mail non envoyé")
         return
     msg = MIMEMultipart("alternative")
-    msg["From"], msg["To"], msg["Subject"] = CFG["smtp_user"], ", ".join(CFG["to"]), subj
+    msg["From"], msg["To"], msg["Subject"] = CFG["smtp_user"], ", ".join(to), subj
     msg["X-Priority"] = "1"
     import email.utils as _eu
     msg["Date"] = _eu.formatdate(localtime=True)
@@ -450,7 +453,7 @@ def send(subj, text, html):
     with smtplib.SMTP(CFG["smtp_server"], CFG["smtp_port"], timeout=30) as s:
         s.ehlo(); s.starttls(); s.ehlo()
         s.login(CFG["smtp_user"], CFG["smtp_password"])
-        s.sendmail(CFG["smtp_user"], CFG["to"], msg.as_string())
+        s.sendmail(CFG["smtp_user"], to, msg.as_string())
     print("  ✅ mail envoyé : %s" % subj)
 
 # =============================================================================
@@ -533,7 +536,7 @@ def main():
         if args.dry_run:
             print("---- (dry-run) ----\n" + text)
         else:
-            send(subj, text, html)
+            send(subj, text, html, CFG["admin_to"] if ev in ("PANNE", "RETABLI") else None)
     save_state(state)
     if os.environ.get("ORAGE_STATUS_OUT"):
         write_status(state, now, os.environ["ORAGE_STATUS_OUT"])
