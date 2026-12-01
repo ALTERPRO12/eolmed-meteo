@@ -37,6 +37,9 @@ if("serviceWorker" in navigator) addEventListener("load", async () => {
   header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.2px}
   header .sub{font-size:12px;opacity:.85}
   header .right{margin-left:auto;font-size:12px;opacity:.9;text-align:right}
+  .lang{display:inline-flex;border:1px solid rgba(255,255,255,.6);border-radius:12px;overflow:hidden;margin-left:8px;vertical-align:middle}
+  .lang button{background:transparent;color:#fff;border:0;padding:2px 9px;font-size:11px;font-weight:700;cursor:pointer}
+  .lang button.on{background:#fff;color:var(--navy)}
   main{padding:14px 18px;max-width:1500px;margin:0 auto}
   .grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px}
   @media(max-width:1100px){.grid{grid-template-columns:1fr}}
@@ -125,11 +128,12 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
 <header>
   <div>
     <h1>EolMed MetOcean Live</h1>
-    <div class="sub">Site EolMed — 43.023°N 3.320°E · au large de Gruissan & Port-La Nouvelle</div>
+    <div class="sub" data-en="EolMed site — 43.023°N 3.320°E · off Gruissan &amp; Port-La Nouvelle">Site EolMed — 43.023°N 3.320°E · au large de Gruissan & Port-La Nouvelle</div>
   </div>
   <div class="right">
-    <div id="updated">Chargement des prévisions…</div>
-    <div>Actualisation automatique toutes les 30 min · <a href="#" id="refresh" style="color:#fff">actualiser</a></div>
+    <div id="updated" data-en="Loading forecasts…">Chargement des prévisions…</div>
+    <div><span data-en="Auto refresh every 30 min">Actualisation automatique toutes les 30 min</span> · <a href="#" id="refresh" style="color:#fff" data-en="refresh">actualiser</a>
+      <span class="lang" role="group" aria-label="Langue / Language"><button id="lgFR">FR</button><button id="lgEN">EN</button></span></div>
   </div>
 </header>
 
@@ -139,41 +143,46 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
     <div class="leftcol">
     <!-- CARTE UNIQUE : foudre & alertes + prévisions animées Windy -->
     <section class="card">
-      <h2>Carte du site <span class="hint">⚡ foudre temps réel (satellite EUMETSAT MTG) · prévisions animées Windy.com</span></h2>
-      <div class="ltgStatus" id="ltgStatus">Chargement de la surveillance foudre…</div>
-      <div class="btns" id="overlayBtns"><span class="lab">Affichage</span></div>
-      <div class="btns" id="productBtns" style="display:none"><span class="lab">Modèle</span></div>
-      <div id="ltgWrap"><div id="ltgMap"></div><div class="ltgPanel" id="ltgPanel">Chargement…</div>
+      <h2 data-en="Site map <span class=&quot;hint&quot;>⚡ real-time lightning (EUMETSAT MTG satellite) · animated forecasts Windy.com</span>">Carte du site <span class="hint">⚡ foudre temps réel (satellite EUMETSAT MTG) · prévisions animées Windy.com</span></h2>
+      <div class="ltgStatus" id="ltgStatus" data-en="Loading lightning monitoring…">Chargement de la surveillance foudre…</div>
+      <div class="btns" id="overlayBtns"><span class="lab" data-en="Display">Affichage</span></div>
+      <div class="btns" id="productBtns" style="display:none"><span class="lab" data-en="Model">Modèle</span></div>
+      <div id="ltgWrap"><div id="ltgMap"></div><div class="ltgPanel" id="ltgPanel" data-en="Loading…">Chargement…</div>
         <div class="ltgTime" id="ltgTime">
-          <button id="ltgPlay" aria-label="Rejouer la dernière heure" title="Rejouer la dernière heure">▶</button>
+          <button id="ltgPlay" aria-label="Replay / Rejouer" title="Replay the last hour / Rejouer la dernière heure">▶</button>
           <input type="range" id="ltgSlider" min="0" max="0" value="0" aria-label="Heure affichée">
           <span class="t" id="ltgT">—</span><span class="live" id="ltgLive">LIVE</span>
         </div></div>
       <iframe id="windy" title="Carte Windy" style="display:none"></iframe>
       <div id="ltgLegs" class="mapfoot">
       <div class="ltgLeg">
-        <span><i style="background:#D4321A"></i>éclair &lt; 10 min</span>
+        <span data-en="<i style='background:#D4321A'></i>lightning &lt; 10 min"><i style="background:#D4321A"></i>éclair &lt; 10 min</span>
         <span><i style="background:#E07B00"></i>10–30 min</span>
         <span><i style="background:#8A93A6"></i>30–60 min</span>
-        <span>▶ rejoue la dernière heure d'éclairs</span>
-        <span>cercles : <b style="color:#D4321A">15 km</b> arrêt des travaux exposés · <b style="color:#E07B00">30 km</b> préparer le repli · <b style="color:#1B3A8C">90 km</b> information</span>
+        <span data-en="▶ replay of the last hour (shown when lightning is detected)">▶ rejeu de la dernière heure (affiché quand des éclairs sont détectés)</span>
+        <span data-en="rings: <b style='color:#D4321A'>15 km</b> stop exposed work · <b style='color:#E07B00'>30 km</b> prepare to withdraw · <b style='color:#1B3A8C'>90 km</b> information">cercles : <b style="color:#D4321A">15 km</b> arrêt des travaux exposés · <b style="color:#E07B00">30 km</b> préparer le repli · <b style="color:#1B3A8C">90 km</b> information</span>
       </div>
-      <div class="ltgLeg">Aide à la décision — détection satellite (précision de quelques km, données avec plusieurs minutes de retard).</div>
+      <div class="ltgLeg" data-en="Decision support — satellite detection (accuracy a few km, data delayed by a few minutes).">Aide à la décision — détection satellite (précision de quelques km, données avec plusieurs minutes de retard).</div>
       </div>
-      <div class="ltgLeg mapfoot" id="windyLeg" style="display:none">Prévisions animées Windy.com · cliquer sur la carte pour le détail d'un point · revenir sur « ⚡ Foudre & alertes » pour la surveillance en temps réel</div>
+      <div class="ltgLeg mapfoot" id="windyLeg" style="display:none" data-en="Animated forecasts Windy.com · click the map for point details · back to « ⚡ Lightning &amp; alerts » for real-time monitoring">Prévisions animées Windy.com · cliquer sur la carte pour le détail d'un point · revenir sur « ⚡ Foudre & alertes » pour la surveillance en temps réel</div>
     </section>
     </div>
 
     <!-- DROITE -->
     <div style="display:flex;flex-direction:column;gap:16px">
       <section class="card">
-        <h2>Prochaines 72 h sur le site <span class="hint">vert = tous seuils OK · heures travaillées 06h–18h</span></h2>
+        <h2 data-en="Next 72 h on site <span class=&quot;hint&quot;>green = all limits OK · working hours 06–18h</span>">Prochaines 72 h sur le site <span class="hint">vert = tous seuils OK · heures travaillées 06h–18h</span></h2>
         <div class="pad">
           <div class="eph" id="eph"></div>
           <div class="kpis" id="kpis"></div>
           <div class="strip" id="strip"></div>
           <div class="daylab" id="daylab"></div>
-          <div class="legend">
+          <div class="legend" data-en="Limits: Hs &lt; 1.5 m · gust 20 m &lt; 15 m/s · mean wind 120 m &lt; 10 m/s · lightning (CAPE ≥ 1000 J/kg or thunderstorm code).
+            <span class='sw' style='background:var(--gbg)'></span>OK
+            <span class='sw' style='background:var(--abg)'></span>≥ 80 % of a limit
+            <span class='sw' style='background:var(--rbg)'></span>limit reached
+            <span class='sw' style='background:#E5E8EF'></span>outside working hours (grey)<br>
+            Same logic as the PDF report v3; wind: AROME HD → AROME → ECMWF depending on lead time.">
             Seuils : Hs &lt; 1,5 m · rafale 20 m &lt; 15 m/s · vent moyen 120 m &lt; 10 m/s · foudre (CAPE ≥ 1000 J/kg ou code orage).
             <span class="sw" style="background:var(--gbg)"></span>OK
             <span class="sw" style="background:var(--abg)"></span>≥ 80 % d'un seuil
@@ -185,18 +194,18 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
       </section>
 
       <section class="card">
-        <h2>Vent à 20 m et 120 m <span class="hint">m/s · modèle de référence, extrapolé (voir « Comment lire »)</span></h2>
+        <h2 data-en="Wind at 20 m and 120 m <span class=&quot;hint&quot;>m/s · reference model, extrapolated (see « How to read »)</span>">Vent à 20 m et 120 m <span class="hint">m/s · modèle de référence, extrapolé (voir « Comment lire »)</span></h2>
         <div class="pad"><div class="chartbox"><canvas id="cHeight"></canvas></div></div>
       </section>
 
       <section class="card">
-        <h2>Vent 10 m — comparaison des modèles <span class="hint">m/s · trait plein = vent moyen, pointillé = rafales</span></h2>
+        <h2 data-en="10 m wind — model comparison <span class=&quot;hint&quot;>m/s · solid = mean wind, dotted = gusts</span>">Vent 10 m — comparaison des modèles <span class="hint">m/s · trait plein = vent moyen, pointillé = rafales</span></h2>
         <div class="pad"><div class="chartbox"><canvas id="cWind"></canvas></div>
           <div class="small muted" id="spread"></div></div>
       </section>
 
       <section class="card">
-        <h2>Mer — Hs, houle et limite MOSS <span class="hint">m · Météo-France MFWAM</span></h2>
+        <h2 data-en="Sea — Hs, swell and MOSS limit <span class=&quot;hint&quot;>m · Météo-France MFWAM</span>">Mer — Hs, houle et limite MOSS <span class="hint">m · Météo-France MFWAM</span></h2>
         <div class="pad"><div class="chartbox" style="height:200px"><canvas id="cWave"></canvas></div></div>
       </section>
     </div>
@@ -205,13 +214,22 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
   <div class="err" id="err"></div>
 
   <section class="card" style="margin-top:16px">
-    <h2>Synthèse 7 jours — heures travaillées 06h–18h <span class="hint">vent = moyenne (max) · même calcul que le rapport PDF</span></h2>
+    <h2 data-en="7-day summary — working hours 06–18h <span class=&quot;hint&quot;>wind = mean (max) · same calculation as the PDF report</span>">Synthèse 7 jours — heures travaillées 06h–18h <span class="hint">vent = moyenne (max) · même calcul que le rapport PDF</span></h2>
     <div style="overflow-x:auto"><table class="daily" id="daily"></table></div>
   </section>
 
   <section class="card" style="margin-top:16px">
-    <h2>Comment lire cette page</h2>
-    <div class="pad help"><dl>
+    <h2 data-en="How to read this page">Comment lire cette page</h2>
+    <div class="pad help" data-en="<dl>
+      <dt>Working hours</dt><dd>All calculations (summary, workable hours, verdict) cover 06:00–18:00; the rest is greyed out.</dd>
+      <dt>Workable hours (e.g. 5 h / 12)</dt><dd>Number of hours between 06h and 18h when <b>all</b> limits are met at the same time.</dd>
+      <dt>Verdict</dt><dd><b>GO</b> = at least 4 consecutive workable hours · <b>LIMITED WINDOW</b> = less than 4 h · <b>NO-GO</b> = no workable hour. Decision support: the final go/no-go remains with the marine coordinator.</dd>
+      <dt>Wind at height (extrapolation)</dt><dd>Models give the wind at 10 m and 100 m. Wind at 20 m and 120 m is computed with a power-law profile fitted on these two levels:
+        V(z) = V100 × (z/100)<sup>α</sup> above 100 m, V(z) = V10 × (z/10)<sup>α</sup> below, with α = ln(V100/V10)/ln(10) (bounded 0.02–0.35; default 0.12).
+        Gust at height = mean wind × 10 m gust factor, attenuated with height ((10/z)<sup>0.25</sup>).</dd>
+      <dt>MOSS</dt><dd>Forecast Hs as % of the maximum operating Hs for the forecast peak period Tp (Table 18 « Max Operating Sea states »: 3.40 m at Tp ≤ 8 s, 4.50 m at 10 s, 3.60 m at 11 s, 2.59 m at 12 s, 1.91 m at 13 s, 1.09 m at 15 s). Amber ≥ 80 %, red ≥ 100 %.</dd>
+      <dt>Directions</dt><dd>Direction the wind / sea comes FROM, in degrees (0 = north, 90 = east, 270 = west). E.g. « WNW (292°) » = west-north-westerly wind.</dd>
+    </dl>"><dl>
       <dt>Heures travaillées</dt><dd>Tous les calculs (synthèse, heures exploitables, verdict) portent sur les heures 06h00–18h00 ; le reste est grisé.</dd>
       <dt>Heures exploitables (ex. 5 h / 12)</dt><dd>Nombre d'heures entre 06h et 18h où <b>tous</b> les seuils sont respectés en même temps.</dd>
       <dt>Verdict</dt><dd><b>GO</b> = au moins 4 heures consécutives exploitables · <b>FENÊTRE COURTE</b> = moins de 4 h · <b>NO-GO</b> = aucune heure. Aide à la décision : le go/no-go final reste au coordinateur marine.</dd>
@@ -224,30 +242,46 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
   </section>
 
   <section class="card" style="margin-top:16px">
-    <h2>Modèles utilisés</h2>
+    <h2 data-en="Models used">Modèles utilisés</h2>
     <div class="pad" style="padding:0">
       <table>
-        <tr><th>Modèle</th><th>Fournisseur</th><th>Maille</th><th>Échéance</th><th>Mise à jour</th><th>Usage ici</th></tr>
-        <tr><td><b>AROME France HD</b></td><td>Météo-France</td><td>~1,5 km</td><td>~2 jours, horaire</td><td>toutes les 3 h</td><td>Référence côtière 0–48 h (rapport + graphique)</td></tr>
-        <tr><td><b>AROME France</b></td><td>Météo-France</td><td>~2,5 km</td><td>~2 jours, horaire</td><td>toutes les 3 h</td><td>Secours AROME HD, comparaison</td></tr>
-        <tr><td><b>ECMWF IFS HRES</b></td><td>ECMWF (Centre européen)</td><td>~9 km</td><td>jusqu'à 15 jours (horaire jusqu'à 90 h)</td><td>toutes les 6 h</td><td>Référence moyen terme (au-delà de 48 h)</td></tr>
-        <tr><td>ICON (DWD)</td><td>Météo allemande</td><td>2–11 km</td><td>~7 jours</td><td>toutes les 3–6 h</td><td>Comparaison (accord des modèles)</td></tr>
-        <tr><td>GFS (NOAA)</td><td>Météo américaine</td><td>~13–25 km</td><td>16 jours</td><td>toutes les 6 h</td><td>Comparaison (accord des modèles)</td></tr>
-        <tr><td><b>MFWAM</b></td><td>Météo-France</td><td>~8 km</td><td>~10 jours</td><td>toutes les 12 h</td><td>Vagues, houle (rapport + graphique)</td></tr>
+        <tr data-en="<th>Model</th><th>Provider</th><th>Grid</th><th>Range</th><th>Update</th><th>Use here</th>"><th>Modèle</th><th>Fournisseur</th><th>Maille</th><th>Échéance</th><th>Mise à jour</th><th>Usage ici</th></tr>
+        <tr data-en="<td><b>AROME France HD</b></td><td>Météo-France</td><td>~1.5 km</td><td>~2 days, hourly</td><td>every 3 h</td><td>Coastal reference 0–48 h (report + chart)</td>"><td><b>AROME France HD</b></td><td>Météo-France</td><td>~1,5 km</td><td>~2 jours, horaire</td><td>toutes les 3 h</td><td>Référence côtière 0–48 h (rapport + graphique)</td></tr>
+        <tr data-en="<td><b>AROME France</b></td><td>Météo-France</td><td>~2.5 km</td><td>~2 days, hourly</td><td>every 3 h</td><td>AROME HD backup, comparison</td>"><td><b>AROME France</b></td><td>Météo-France</td><td>~2,5 km</td><td>~2 jours, horaire</td><td>toutes les 3 h</td><td>Secours AROME HD, comparaison</td></tr>
+        <tr data-en="<td><b>ECMWF IFS HRES</b></td><td>ECMWF (European Centre)</td><td>~9 km</td><td>up to 15 days (hourly up to 90 h)</td><td>every 6 h</td><td>Medium-range reference (beyond 48 h)</td>"><td><b>ECMWF IFS HRES</b></td><td>ECMWF (Centre européen)</td><td>~9 km</td><td>jusqu'à 15 jours (horaire jusqu'à 90 h)</td><td>toutes les 6 h</td><td>Référence moyen terme (au-delà de 48 h)</td></tr>
+        <tr data-en="<td>ICON (DWD)</td><td>German weather service</td><td>2–11 km</td><td>~7 days</td><td>every 3–6 h</td><td>Comparison (model agreement)</td>"><td>ICON (DWD)</td><td>Météo allemande</td><td>2–11 km</td><td>~7 jours</td><td>toutes les 3–6 h</td><td>Comparaison (accord des modèles)</td></tr>
+        <tr data-en="<td>GFS (NOAA)</td><td>US weather service</td><td>~13–25 km</td><td>16 days</td><td>every 6 h</td><td>Comparison (model agreement)</td>"><td>GFS (NOAA)</td><td>Météo américaine</td><td>~13–25 km</td><td>16 jours</td><td>toutes les 6 h</td><td>Comparaison (accord des modèles)</td></tr>
+        <tr data-en="<td><b>MFWAM</b></td><td>Météo-France</td><td>~8 km</td><td>~10 days</td><td>every 12 h</td><td>Waves, swell (report + chart)</td>"><td><b>MFWAM</b></td><td>Météo-France</td><td>~8 km</td><td>~10 jours</td><td>toutes les 12 h</td><td>Vagues, houle (rapport + graphique)</td></tr>
       </table>
-      <div class="pad small muted">Lecture : quand les courbes des modèles sont proches, la prévision est fiable ; quand elles s'écartent, l'incertitude est forte — se méfier d'un GO éloigné dans le temps.
+      <div class="pad small muted" data-en="Reading: when the model curves are close, the forecast is reliable; when they diverge, uncertainty is high — be wary of a GO far ahead in time.
+        The Windy map uses its own models (ECMWF, GFS, ICON…); colours and rounding may differ slightly from the report.">Lecture : quand les courbes des modèles sont proches, la prévision est fiable ; quand elles s'écartent, l'incertitude est forte — se méfier d'un GO éloigné dans le temps.
         La carte Windy propose ses propres modèles (ECMWF, GFS, ICON…) ; les couleurs et arrondis peuvent légèrement différer du rapport.</div>
     </div>
   </section>
 </main>
 
-<footer>
+<footer data-en="Automated decision support — not a substitute for a meteorologist; the sailing decision remains with the marine coordinator.
+  Data: <a href='https://open-meteo.com' target='_blank'>Open-Meteo</a> (Météo-France, ECMWF, DWD, NOAA — CC BY 4.0) · map <a href='https://www.windy.com' target='_blank'>Windy.com</a> · lightning EUMETSAT MTG.
+  Feedback: nicolasdalmon@alterproject.fr">
   Aide à la décision automatique — ne remplace pas l'avis d'un météorologue ; la décision de sortie reste au coordinateur marine.
   Données : <a href="https://open-meteo.com" target="_blank">Open-Meteo</a> (Météo-France, ECMWF, DWD, NOAA — CC BY 4.0) · carte <a href="https://www.windy.com" target="_blank">Windy.com</a>.
   Retours : nicolasdalmon@alterproject.fr
 </footer>
 
 <script>
+// ---------------- Langue FR / EN (choix mémorisé sur l'appareil) ----------------
+let LANG = "fr";
+try { LANG = localStorage.getItem("eolmet-lang") || ((navigator.language||"fr").toLowerCase().startsWith("fr") ? "fr" : "en"); } catch(e) {}
+const EN = LANG === "en", LOC = EN ? "en-GB" : LOC;
+const T = (fr, en) => EN ? en : fr;
+document.documentElement.lang = LANG;
+if(EN){ document.title = "EolMed MetOcean Live — map, summary & model comparison";
+  document.querySelectorAll("[data-en]").forEach(el => { el.innerHTML = el.getAttribute("data-en"); }); }
+document.getElementById(EN ? "lgEN" : "lgFR").classList.add("on");
+const setLang = l => { try { localStorage.setItem("eolmet-lang", l); } catch(e) {} location.reload(); };
+document.getElementById("lgFR").onclick = () => { if(EN) setLang("fr"); };
+document.getElementById("lgEN").onclick = () => { if(!EN) setLang("en"); };
+
 const LAT = 43.023, LON = 3.32, TZ = "Europe/Paris";
 const LIM = {hs:1.5, wg10:15, wgL:15, wsH:10, cape:1000};
 const ZL = 20, ZH = 120, WORK = [6,18];
@@ -260,13 +294,14 @@ const windAt = (a,b,z) => (b!=null&&z>=100) ? b*Math.pow(z/100,alpha(a,b)) : (a=
 const gustAt = (a,g,w,z) => { if(w==null) return null; if(a==null||g==null||a<0.5) return w*1.25;
   const gf=Math.max(1,Math.min(2.2,g/a)); return w*(1+(gf-1)*Math.pow(10/z,0.25)); };
 const isWork = d => d.getHours()>=WORK[0] && d.getHours()<WORK[1];
-const CARD = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSO","SO","OSO","O","ONO","NO","NNO"];
+const CARD = EN ? ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"]
+               : ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSO","SO","OSO","O","ONO","NO","NNO"];
 const card = deg => deg==null?"—":CARD[Math.floor(((deg%360)+11.25)/22.5)%16];
 const hhmm = h => { let H=Math.floor(h), m=Math.round((h-H)*60); if(m===60){H++;m=0;} return String(H).padStart(2,"0")+":"+String(m).padStart(2,"0"); };
 const WARN = 0.8;
 
 // ---------------- Carte Windy ----------------
-const OVERLAYS = [["ltg","⚡ Foudre & alertes"],["wind","Vent"],["gust","Rafales"],["waves","Vagues"],["swell1","Houle"],["rain","Pluie"],["thunder","Orages (prévision)"],["cape","CAPE"],["visibility","Visibilité"],["currents","Courants"]];
+const OVERLAYS = [["ltg",T("⚡ Foudre & alertes","⚡ Lightning & alerts")],["wind",T("Vent","Wind")],["gust",T("Rafales","Gusts")],["waves",T("Vagues","Waves")],["swell1",T("Houle","Swell")],["rain",T("Pluie","Rain")],["thunder",T("Orages (prévision)","Thunderstorms (forecast)")],["cape","CAPE"],["visibility",T("Visibilité","Visibility")],["currents",T("Courants","Currents")]];
 const PRODUCTS = [["ecmwf","ECMWF"],["iconEu","ICON-EU"],["gfs","GFS"],["arome","AROME"]];
 let overlay = "ltg", product = "ecmwf";
 function windyUrl(){
@@ -305,7 +340,7 @@ const MODELS = [
   ["gfs_seamless","GFS (NOAA)","#9A6BD0"],
 ];
 let charts = {};
-const fmtLab = t => { const d=new Date(t); return d.toLocaleDateString("fr-FR",{weekday:"short"})+" "+String(d.getHours()).padStart(2,"0")+"h"; };
+const fmtLab = t => { const d=new Date(t); return d.toLocaleDateString(LOC,{weekday:"short"})+" "+String(d.getHours()).padStart(2,"0")+"h"; };
 const st = (v,lim) => v==null ? null : (v>=lim?2:(v>=lim*WARN?1:0));
 const worst = (...a) => { const x=a.filter(v=>v!=null); return x.length?Math.max(...x):null; };
 const COL = {0:"var(--gbg)",1:"var(--abg)",2:"var(--rbg)"};
@@ -365,34 +400,34 @@ async function load(){
       const ws=idx.map(i=>get("wind_speed_10m",mod,i)), wg=idx.map(i=>get("wind_gusts_10m",mod,i));
       if(ws.every(x=>x==null)) return;
       ds.push({label:lab,data:ws,borderColor:c,backgroundColor:c,borderWidth:mod.startsWith("meteofrance")||mod==="ecmwf_ifs"?2:1.2,pointRadius:0,tension:.25,spanGaps:false});
-      ds.push({label:lab+" rafales",data:wg,borderColor:c,borderDash:[4,3],borderWidth:1,pointRadius:0,tension:.25,hidden:!(mod==="ecmwf_ifs"||mod==="meteofrance_arome_france_hd")});
+      ds.push({label:lab+T(" rafales"," gusts"),data:wg,borderColor:c,borderDash:[4,3],borderWidth:1,pointRadius:0,tension:.25,hidden:!(mod==="ecmwf_ifs"||mod==="meteofrance_arome_france_hd")});
     });
-    ds.push({label:"Seuil rafale 15 m/s",data:idx.map(()=>LIM.wg10),borderColor:"#8E1B0E",borderDash:[2,2],borderWidth:1,pointRadius:0});
+    ds.push({label:T("Seuil rafale 15 m/s","Gust limit 15 m/s"),data:idx.map(()=>LIM.wg10),borderColor:"#8E1B0E",borderDash:[2,2],borderWidth:1,pointRadius:0});
     draw("cWind",labels,ds,"m/s");
 
     // dispersion des modèles (vent moyen) sur 24 h / 72 h
     const spreadAt=i=>{const v=MODELS.map(([mod])=>get("wind_speed_10m",mod,i)).filter(x=>x!=null); return v.length>1?Math.max(...v)-Math.min(...v):null;};
     const avgSpread=n=>{const s=idx.slice(0,n).map(spreadAt).filter(x=>x!=null); return s.length?(s.reduce((p,c)=>p+c,0)/s.length):null;};
     const s24=avgSpread(24), s72=avgSpread(72);
-    const conf=s=>s==null?"—":(s<2?"bon accord":s<4?"accord moyen":"désaccord marqué");
+    const conf=s=>s==null?"—":(s<2?T("bon accord","good agreement"):s<4?T("accord moyen","fair agreement"):T("désaccord marqué","strong disagreement"));
     document.getElementById("spread").textContent =
-      `Écart moyen entre modèles (vent moyen) : ${s24!=null?s24.toFixed(1):"—"} m/s sur 24 h (${conf(s24)}) · ${s72!=null?s72.toFixed(1):"—"} m/s sur 72 h (${conf(s72)}).`;
+      T("Écart moyen entre modèles (vent moyen) : ","Mean spread between models (mean wind): ")+`${s24!=null?s24.toFixed(1):"—"} m/s `+T("sur","over")+` 24 h (${conf(s24)}) · ${s72!=null?s72.toFixed(1):"—"} m/s `+T("sur","over")+` 72 h (${conf(s72)}).`;
 
     // ---- Graphique vagues
     draw("cWave",labels,[
       {label:"Hs",data:idx.map(i=>mv("wave_height",i)),borderColor:"#1B3A8C",backgroundColor:"rgba(27,58,140,.15)",fill:true,borderWidth:2,pointRadius:0,tension:.25},
-      {label:"Houle",data:idx.map(i=>mv("swell_wave_height",i)),borderColor:"#5C7BD1",borderWidth:1,pointRadius:0,tension:.25},
-      {label:"Seuil Hs 1,5 m",data:idx.map(()=>LIM.hs),borderColor:"#D4321A",borderDash:[5,3],borderWidth:1.2,pointRadius:0},
-      {label:"Limite MOSS (Hs max selon Tp)",data:R.map(r=>r.ml),borderColor:"#7B3FA0",borderDash:[6,2,2,2],borderWidth:1.2,pointRadius:0},
+      {label:T("Houle","Swell"),data:idx.map(i=>mv("swell_wave_height",i)),borderColor:"#5C7BD1",borderWidth:1,pointRadius:0,tension:.25},
+      {label:T("Seuil Hs 1,5 m","Hs limit 1.5 m"),data:idx.map(()=>LIM.hs),borderColor:"#D4321A",borderDash:[5,3],borderWidth:1.2,pointRadius:0},
+      {label:T("Limite MOSS (Hs max selon Tp)","MOSS limit (max Hs for Tp)"),data:R.map(r=>r.ml),borderColor:"#7B3FA0",borderDash:[6,2,2,2],borderWidth:1.2,pointRadius:0},
     ],"m");
 
     // ---- Graphique vent 20 m / 120 m
     draw("cHeight",labels,[
-      {label:"Vent moyen 20 m",data:R.map(r=>r.wsL),borderColor:"#1B3A8C",backgroundColor:"rgba(27,58,140,.10)",fill:true,borderWidth:2,pointRadius:0,tension:.25},
-      {label:"Rafale 20 m",data:R.map(r=>r.wgL),borderColor:"#1B3A8C",borderDash:[4,3],borderWidth:1,pointRadius:0,tension:.25},
-      {label:"Vent moyen 120 m",data:R.map(r=>r.wsH),borderColor:"#D4321A",borderWidth:2,pointRadius:0,tension:.25},
-      {label:"Seuil rafale 20 m (15 m/s)",data:idx.map(()=>LIM.wgL),borderColor:"#12285F",borderDash:[2,2],borderWidth:1,pointRadius:0},
-      {label:"Seuil vent 120 m (10 m/s)",data:idx.map(()=>LIM.wsH),borderColor:"#D4321A",borderDash:[2,2],borderWidth:1,pointRadius:0},
+      {label:T("Vent moyen 20 m","Mean wind 20 m"),data:R.map(r=>r.wsL),borderColor:"#1B3A8C",backgroundColor:"rgba(27,58,140,.10)",fill:true,borderWidth:2,pointRadius:0,tension:.25},
+      {label:T("Rafale 20 m","Gust 20 m"),data:R.map(r=>r.wgL),borderColor:"#1B3A8C",borderDash:[4,3],borderWidth:1,pointRadius:0,tension:.25},
+      {label:T("Vent moyen 120 m","Mean wind 120 m"),data:R.map(r=>r.wsH),borderColor:"#D4321A",borderWidth:2,pointRadius:0,tension:.25},
+      {label:T("Seuil rafale 20 m (15 m/s)","Gust 20 m limit (15 m/s)"),data:idx.map(()=>LIM.wgL),borderColor:"#12285F",borderDash:[2,2],borderWidth:1,pointRadius:0},
+      {label:T("Seuil vent 120 m (10 m/s)","Wind 120 m limit (10 m/s)"),data:idx.map(()=>LIM.wsH),borderColor:"#D4321A",borderDash:[2,2],borderWidth:1,pointRadius:0},
     ],"m/s");
 
     // ---- Bandeau 72 h
@@ -404,10 +439,10 @@ async function load(){
       const r=R[k], d=r.d;
       const c=document.createElement("div");
       c.style.background = r.status==null?"#eee":COL[r.status]; if(!r.work) c.style.filter="brightness(.86)";
-      c.title=`${d.toLocaleString("fr-FR",{weekday:"short",day:"2-digit",hour:"2-digit"})} — rafale 20 m ${r.wgL!=null?r.wgL.toFixed(0):"—"} m/s · vent 120 m ${r.wsH!=null?r.wsH.toFixed(0):"—"} m/s · Hs ${r.hs!=null?r.hs.toFixed(1):"—"} m · MOSS ${r.moss!=null?Math.round(r.moss*100)+" %":"—"}${r.work?"":" · hors heures travaillées"}`;
+      c.title=`${d.toLocaleString(LOC,{weekday:"short",day:"2-digit",hour:"2-digit"})} — ${T("rafale","gust")} 20 m ${r.wgL!=null?r.wgL.toFixed(0):"—"} m/s · ${T("vent","wind")} 120 m ${r.wsH!=null?r.wsH.toFixed(0):"—"} m/s · Hs ${r.hs!=null?r.hs.toFixed(1):"—"} m · MOSS ${r.moss!=null?Math.round(r.moss*100)+" %":"—"}${r.work?"":T(" · hors heures travaillées"," · outside working hours")}`;
       if(d.getHours()%6===0) c.textContent=d.getHours();
       strip.appendChild(c);
-      const l=document.createElement("div"); l.textContent = d.getHours()===12 ? d.toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit"}) : ""; dl.appendChild(l);
+      const l=document.createElement("div"); l.textContent = d.getHours()===12 ? d.toLocaleDateString(LOC,{weekday:"short",day:"2-digit"}) : ""; dl.appendChild(l);
     }
 
     // ---- Synthèse journalière (heures travaillées)
@@ -421,53 +456,53 @@ async function load(){
         hs:max(w.map(r=>r.hs)),moss:max(w.map(r=>r.moss)),
         wgL:avg(w.map(r=>r.wgL)),wgLx:max(w.map(r=>r.wgL)),wsH:avg(w.map(r=>r.wsH)),wsHx:max(w.map(r=>r.wsH)),
         wsL:avg(w.map(r=>r.wsL)),sst:avg(w.map(r=>r.sst)),ltg:max(w.map(r=>r.ltg)),
-        verdict:!w.length?null:(best>=4?"GO":best>0?"FENÊTRE COURTE":"NO-GO")};
+        verdict:!w.length?null:(best>=4?"GO":best>0?T("FENÊTRE COURTE","LIMITED WINDOW"):"NO-GO")};
     });
     const f0=x=>x==null?"—":x.toFixed(0), f1=x=>x==null?"—":x.toFixed(1);
     const td=(txt,stt)=>`<td style="background:${stt==null?"var(--grey)":COL[stt]}">${txt}</td>`;
-    const VC={"GO":0,"FENÊTRE COURTE":1,"NO-GO":2};
+    const VC={"GO":0,"FENÊTRE COURTE":1,"LIMITED WINDOW":1,"NO-GO":2};
     const rowsD=[
-      ["Lever / coucher", d=>td(hhmm(d.rise)+" / "+hhmm(d.set),null)],
-      ["Verdict (≥ 4 h consécutives OK)", d=>td(d.verdict?`<span class="verdict">${d.verdict}</span>`:"—",d.verdict?VC[d.verdict]:null)],
-      ["Heures exploitables", d=>td(d.n?`${d.ok} h / ${d.n}`:"—",d.n?(d.ok>=6?0:d.ok>0?1:2):null)],
+      [T("Lever / coucher","Sunrise / sunset"), d=>td(hhmm(d.rise)+" / "+hhmm(d.set),null)],
+      [T("Verdict (≥ 4 h consécutives OK)","Verdict (≥ 4 consecutive h OK)"), d=>td(d.verdict?`<span class="verdict">${d.verdict}</span>`:"—",d.verdict?VC[d.verdict]:null)],
+      [T("Heures exploitables","Workable hours"), d=>td(d.n?`${d.ok} h / ${d.n}`:"—",d.n?(d.ok>=6?0:d.ok>0?1:2):null)],
       ["Hs max (m)", d=>td(f1(d.hs),st(d.hs,LIM.hs))],
       ["MOSS : Hs / Hs max(Tp)", d=>td(d.moss==null?"—":Math.round(d.moss*100)+" %",d.moss==null?null:st(d.moss,1))],
-      ["Rafale 20 m moy. (max) m/s", d=>td(d.wgL==null?"—":`${f0(d.wgL)} <span class="mx">(${f0(d.wgLx)})</span>`,st(d.wgL,LIM.wgL))],
-      ["Vent 120 m moy. (max) m/s", d=>td(d.wsH==null?"—":`${f0(d.wsH)} <span class="mx">(${f0(d.wsHx)})</span>`,st(d.wsH,LIM.wsH))],
-      ["Température de l'eau (°C)", d=>td(f1(d.sst),null)],
-      ["Foudre", d=>td(d.ltg==null?"—":["NIL / faible","modéré","risque d'orage"][d.ltg],d.ltg)],
+      [T("Rafale 20 m moy. (max) m/s","Gust 20 m mean (max) m/s"), d=>td(d.wgL==null?"—":`${f0(d.wgL)} <span class="mx">(${f0(d.wgLx)})</span>`,st(d.wgL,LIM.wgL))],
+      [T("Vent 120 m moy. (max) m/s","Wind 120 m mean (max) m/s"), d=>td(d.wsH==null?"—":`${f0(d.wsH)} <span class="mx">(${f0(d.wsHx)})</span>`,st(d.wsH,LIM.wsH))],
+      [T("Température de l'eau (°C)","Sea temperature (°C)"), d=>td(f1(d.sst),null)],
+      [T("Foudre","Lightning"), d=>td(d.ltg==null?"—":(EN?["NIL / low","moderate","thunderstorm risk"]:["NIL / faible","modéré","risque d'orage"])[d.ltg],d.ltg)],
     ];
     document.getElementById("daily").innerHTML =
-      "<tr><th>Jour</th>"+days.map(d=>`<th>${d.d.toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit",month:"2-digit"})}</th>`).join("")+"</tr>"+
+      "<tr><th>"+T("Jour","Day")+"</th>"+days.map(d=>`<th>${d.d.toLocaleDateString(LOC,{weekday:"short",day:"2-digit",month:"2-digit"})}</th>`).join("")+"</tr>"+
       rowsD.map(([lab,fn])=>`<tr><td>${lab}</td>${days.map(fn).join("")}</tr>`).join("");
 
     // ---- Éphémérides + KPI (prochaines heures travaillées sur 24 h)
     const today=new Date(), tom=new Date(today.getTime()+864e5);
     const [r0,s0]=sunTimes(today), [r1,s1]=sunTimes(tom), dlh=s0-r0;
     document.getElementById("eph").innerHTML =
-      `<span>☀︎ Aujourd'hui : lever <b>${hhmm(r0)}</b> · coucher <b>${hhmm(s0)}</b> · durée du jour <b>${Math.floor(dlh)}h${String(Math.round((dlh%1)*60)).padStart(2,"0")}</b></span>`+
-      `<span class="muted">Demain : ${hhmm(r1)} / ${hhmm(s1)}</span><span>Heures travaillées : <b>06h–18h</b></span>`;
+      `<span>☀︎ ${T("Aujourd'hui : lever","Today: sunrise")} <b>${hhmm(r0)}</b> · ${T("coucher","sunset")} <b>${hhmm(s0)}</b> · ${T("durée du jour","daylight")} <b>${Math.floor(dlh)}h${String(Math.round((dlh%1)*60)).padStart(2,"0")}</b></span>`+
+      `<span class="muted">${T("Demain","Tomorrow")} : ${hhmm(r1)} / ${hhmm(s1)}</span><span>${T("Heures travaillées","Working hours")} : <b>06h–18h</b></span>`;
     const W24=R.slice(0,24).filter(r=>r.work), K=W24.length?W24:R.slice(0,24);
     const kL=avg(K.map(r=>r.wsL)), kG=avg(K.map(r=>r.wgL)), kGx=max(K.map(r=>r.wgL)), kH=avg(K.map(r=>r.wsH)), kHx=max(K.map(r=>r.wsH));
     const kHs=max(K.map(r=>r.hs)), kM=max(K.map(r=>r.moss)), kT=avg(K.map(r=>r.sst));
     const dirs=K.map(r=>r.dir).filter(x=>x!=null);
     const mdir=dirs.length?((Math.atan2(dirs.reduce((p,c)=>p+Math.sin(c*Math.PI/180),0),dirs.reduce((p,c)=>p+Math.cos(c*Math.PI/180),0))*180/Math.PI)+360)%360:null;
-    const per=K.length?K[0].d.toLocaleDateString("fr-FR",{weekday:"short",day:"2-digit"})+" 06–18h":"";
+    const per=K.length?K[0].d.toLocaleDateString(LOC,{weekday:"short",day:"2-digit"})+" 06–18h":"";
     const dT=days.find(d=>d.d.toDateString()===today.toDateString()), dM=days.find(d=>d.d.toDateString()===tom.toDateString());
     document.getElementById("kpis").innerHTML = [
-      ["Vent moyen 20 m (moy.)", f0(kL)+" m/s", `${per} · de ${card(mdir)}${mdir!=null?" ("+Math.round(mdir)+"°)":""}`, null],
-      ["Rafale 20 m (moy.)", f0(kG)+" m/s", `max ${f0(kGx)} · seuil 15`, st(kG,LIM.wgL)],
-      ["Vent moyen 120 m (moy.)", f0(kH)+" m/s", `max ${f0(kHx)} · seuil 10`, st(kH,LIM.wsH)],
-      ["Hs max", f1(kHs)+" m", `seuil 1,5 m · MOSS ${kM!=null?Math.round(kM*100)+" %":"—"}`, worst(st(kHs,LIM.hs),kM==null?null:st(kM,1))],
-      ["Température de l'eau", f1(kT)+" °C", "surface · MFWAM", null],
-      ["Heures exploitables", `${dT&&dT.n?dT.ok:"—"} h | ${dM&&dM.n?dM.ok:"—"} h`, "aujourd'hui | demain · sur 12 h (06–18h)", dM?(dM.ok>=6?0:dM.ok>0?1:2):null],
-      ["Verdict demain", dM&&dM.verdict?dM.verdict:"—", "≥ 4 h consécutives OK = GO", dM&&dM.verdict?VC[dM.verdict]:null],
-      ["Écart entre modèles 24 h", s24!=null?s24.toFixed(1)+" m/s":"—", conf(s24), s24==null?null:(s24<2?0:s24<4?1:2)],
+      [T("Vent moyen 20 m (moy.)","Mean wind 20 m (avg)"), f0(kL)+" m/s", `${per} · ${T("de","from")} ${card(mdir)}${mdir!=null?" ("+Math.round(mdir)+"°)":""}`, null],
+      [T("Rafale 20 m (moy.)","Gust 20 m (avg)"), f0(kG)+" m/s", `max ${f0(kGx)} · ${T("seuil","limit")} 15`, st(kG,LIM.wgL)],
+      [T("Vent moyen 120 m (moy.)","Mean wind 120 m (avg)"), f0(kH)+" m/s", `max ${f0(kHx)} · ${T("seuil","limit")} 10`, st(kH,LIM.wsH)],
+      ["Hs max", f1(kHs)+" m", `${T("seuil 1,5 m","limit 1.5 m")} · MOSS ${kM!=null?Math.round(kM*100)+" %":"—"}`, worst(st(kHs,LIM.hs),kM==null?null:st(kM,1))],
+      [T("Température de l'eau","Sea temperature"), f1(kT)+" °C", "surface · MFWAM", null],
+      [T("Heures exploitables","Workable hours"), `${dT&&dT.n?dT.ok:"—"} h | ${dM&&dM.n?dM.ok:"—"} h`, T("aujourd'hui | demain · sur 12 h (06–18h)","today | tomorrow · over 12 h (06–18h)"), dM?(dM.ok>=6?0:dM.ok>0?1:2):null],
+      [T("Verdict demain","Verdict tomorrow"), dM&&dM.verdict?dM.verdict:"—", T("≥ 4 h consécutives OK = GO","≥ 4 consecutive h OK = GO"), dM&&dM.verdict?VC[dM.verdict]:null],
+      [T("Écart entre modèles 24 h","Model spread 24 h"), s24!=null?s24.toFixed(1)+" m/s":"—", conf(s24), s24==null?null:(s24<2?0:s24<4?1:2)],
     ].map(([t,v,s,stt])=>`<div class="kpi" style="border-top-color:${stt==null?"var(--navy)":["var(--g)","var(--a)","var(--r)"][stt]}"><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
 
-    document.getElementById("updated").textContent = "Prévisions chargées le " + new Date().toLocaleString("fr-FR",{weekday:"long",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+    document.getElementById("updated").textContent = T("Prévisions chargées le ","Forecasts loaded ") + new Date().toLocaleString(LOC,{weekday:"long",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
   }catch(e){
-    err.textContent="Impossible de charger les prévisions ("+e.message+"). Vérifiez la connexion internet puis cliquez sur « actualiser ».";
+    err.textContent=T("Impossible de charger les prévisions (","Unable to load forecasts (")+e.message+T("). Vérifiez la connexion internet puis cliquez sur « actualiser ».","). Check the internet connection, then click « refresh ».");
     err.style.display="block";
   }
 }
@@ -494,14 +529,16 @@ function loadRadar(){
   radarFrames = []; for(let k=6;k>=0;k--) radarFrames.push({t: ref - k*10*60000});
   const sl = document.getElementById("ltgSlider");
   sl.max = radarFrames.length - 1; sl.value = sl.max;
-  document.getElementById("ltgTime").style.display = "flex";
+  // barre de rejeu affichée seulement s'il y a eu des éclairs < 90 km dans la dernière heure
+  const hasFlashes = !!(lastSt && lastSt.flashes && lastSt.flashes.length);
+  document.getElementById("ltgTime").style.display = hasFlashes ? "flex" : "none";
   showFrame(radarFrames.length - 1, true);
 }
 function showFrame(i, live){
   if(!ltgMap || !radarFrames[i]) return;
   frameIdx = i;
   const isLive = live || i >= radarFrames.length - 1;
-  document.getElementById("ltgT").textContent = (isLive ? "maintenant · " : "") + hm(new Date(radarFrames[i].t).toISOString());
+  document.getElementById("ltgT").textContent = (isLive ? T("maintenant · ","now · ") : "") + hm(new Date(radarFrames[i].t).toISOString());
   document.getElementById("ltgLive").style.visibility = isLive ? "visible" : "hidden";
   drawFlashes(isLive ? null : radarFrames[i].t);
 }
@@ -524,7 +561,7 @@ function drawFlashes(until){
     const col = age<10?"#D4321A":age<30?"#E07B00":"#8A93A6", sz = age<10?14:age<30?10:8;
     L.marker([la,lo],{icon:L.divIcon({className:"", iconSize:[sz,sz], iconAnchor:[sz/2,sz/2],
       html:'<div class="'+(age<10?"pulse":"")+'" style="color:'+col+';width:'+sz+'px;height:'+sz+'px;line-height:'+sz+'px;text-align:center;font-size:'+(sz-1)+'px;filter:drop-shadow(0 0 4px '+col+')">⚡</div>'})})
-      .bindTooltip("éclair " + hm(t) + " · " + Number(d).toFixed(0) + " km du parc").addTo(ltgLayer);
+      .bindTooltip(T("éclair ","lightning ") + hm(t) + " · " + Number(d).toFixed(0) + T(" km du parc"," km from the farm")).addTo(ltgLayer);
   });
 }
 function initLtgMap(){
@@ -543,34 +580,34 @@ function initLtgMap(){
   // point EolMed (pulsant)
   L.marker([LAT, LON], {icon:L.divIcon({className:"", iconSize:[16,16], iconAnchor:[8,8],
     html:'<div class="pulse" style="color:#1B3A8C;width:16px;height:16px;border-radius:50%;background:#1B3A8C;border:2px solid #fff;box-shadow:0 0 6px rgba(27,58,140,.6)"></div>'})})
-    .addTo(ltgMap).bindTooltip("<b>EolMed</b> · parc éolien flottant", {permanent:true, direction:"right", offset:[10,0]});
+    .addTo(ltgMap).bindTooltip("<b>EolMed</b> · "+T("parc éolien flottant","floating wind farm"), {permanent:true, direction:"right", offset:[10,0]});
   ltgLayer = L.layerGroup().addTo(ltgMap);
   ltgMap.fitBounds(L.latLng(LAT, LON).toBounds(2*95*1000));
 }
 const esc = t => String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const hm = iso => new Date(iso).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
+const hm = iso => new Date(iso).toLocaleTimeString(LOC,{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 async function loadLtg(){
   initLtgMap();
   const box = document.getElementById("ltgStatus"), bar = document.getElementById("alertBar");
   let st;
   try { const r = await fetch(STATUS_URL + "?t=" + Date.now(), {cache:"no-store"}); if(!r.ok) throw 0; st = await r.json(); }
-  catch(e){ box.textContent = "Surveillance foudre : mise à jour en cours…"; bar.style.display="none"; return; }
+  catch(e){ box.textContent = T("Surveillance foudre : mise à jour en cours…","Lightning monitoring: updating…"); bar.style.display="none"; return; }
   const now = Date.now(), ref = st.data_end ? new Date(st.data_end).getTime() : now;
   lastSt = st;
   if(!playTimer && (frameIdx < 0 || frameIdx >= radarFrames.length - 1)) drawFlashes(null);
   const old = (now - new Date(st.updated).getTime())/60000;
   const n = (st.flashes||[]).length, near = n ? Math.min(...st.flashes.map(f=>f[3])) : null;
   let txt;
-  if(st.stale || old > 60) txt = "⏳ <b>Mise à jour des données satellite en cours</b> — pas d'alerte automatique pendant ce délai.";
-  else if(st.ring_km) txt = "⚡ <b>Lightning Proximity Alert — " + st.ring_km + " km perimeter</b> · éclair le plus proche à " + near.toFixed(0) + " km";
-  else txt = "✅ <b>All clear</b> — aucun éclair à moins de 90 km depuis " + st.hold_min + " min";
+  if(st.stale || old > 60) txt = T("⏳ <b>Mise à jour des données satellite en cours</b> — pas d'alerte automatique pendant ce délai.","⏳ <b>Satellite data update in progress</b> — no automatic alert meanwhile.");
+  else if(st.ring_km) txt = "⚡ <b>Lightning Proximity Alert — " + st.ring_km + " km perimeter</b> · "+T("éclair le plus proche à ","nearest lightning ") + near.toFixed(0) + " km";
+  else txt = "✅ <b>All clear</b> — "+T("aucun éclair à moins de 90 km depuis ","no lightning within 90 km for ") + st.hold_min + " min";
   const pnl = document.getElementById("ltgPanel");
   if(pnl){ const col = (st.stale||old>60) ? "#C9CFDB" : st.ring_km ? ({90:"#7FB2FF",30:"#FFB04D",15:"#FF6B5B"})[st.ring_km] : "#5BD27A";
-    const lvl = (st.stale||old>60) ? "⏳ Mise à jour en cours" : st.ring_km ? "⚡ ALERTE " + st.ring_km + " km" : "✓ ALL CLEAR";
+    const lvl = (st.stale||old>60) ? T("⏳ Mise à jour en cours","⏳ Updating") : st.ring_km ? T("⚡ ALERTE ","⚡ ALERT ") + st.ring_km + " km" : "✓ ALL CLEAR";
     pnl.innerHTML = '<div class="lvl" style="color:'+col+'">'+lvl+'</div>' +
-      (near!=null ? 'Éclair le plus proche : <b>'+near.toFixed(0)+' km</b><br>' : 'Aucun éclair &lt; 90 km (60 min)<br>') +
-      '<span class="dim">Satellite '+(st.data_end?hm(st.data_end):"—")+' · vérifié '+hm(st.updated)+'</span>'; }
-  box.innerHTML = txt + (st.data_end ? " · données satellite jusqu'à " + hm(st.data_end) : "") + " · vérifié à " + hm(st.updated) + " · " + n + " éclair(s) &lt; 90 km sur 60 min";
+      (near!=null ? T('Éclair le plus proche : ','Nearest lightning: ')+'<b>'+near.toFixed(0)+' km</b><br>' : T('Aucun éclair &lt; 90 km (60 min)','No lightning &lt; 90 km (60 min)')+'<br>') +
+      '<span class="dim">Satellite '+(st.data_end?hm(st.data_end):"—")+' · '+T('vérifié ','checked ')+hm(st.updated)+'</span>'; }
+  box.innerHTML = txt + (st.data_end ? T(" · données satellite jusqu'à "," · satellite data up to ") + hm(st.data_end) : "") + T(" · vérifié à "," · checked at ") + hm(st.updated) + " · " + n + T(" éclair(s) &lt; 90 km sur 60 min"," lightning &lt; 90 km over 60 min");
   // bandeau en haut de page (foudre puis vigilance orange/rouge)
   const msgs = [];
   if(!st.stale && old <= 60 && st.ring_km){
