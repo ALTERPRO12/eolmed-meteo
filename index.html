@@ -75,7 +75,7 @@
   #alertBar{display:none;padding:10px 18px;color:#fff;font-weight:700;font-size:14px;line-height:1.4}
   #alertBar small{display:block;font-weight:400;font-size:12px;opacity:.95}
   #ltgWrap{position:relative}
-  #ltgMap{width:100%;height:520px;border-radius:8px;z-index:0;background:#0b1220}
+  #ltgMap{width:100%;height:520px;border-radius:8px;z-index:0;background:#e8eef8}
   .ltgPanel{position:absolute;z-index:500;left:10px;top:10px;max-width:min(330px,70%);padding:10px 12px;border-radius:10px;
     background:rgba(9,16,32,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;font-size:12px;line-height:1.45;
     border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none}
@@ -85,13 +85,13 @@
   .pulse::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid currentColor;animation:pl 1.6s ease-out infinite}
   @keyframes pl{from{transform:scale(.6);opacity:.9}to{transform:scale(1.8);opacity:0}}
   @media(prefers-reduced-motion:reduce){.pulse::after{animation:none}}
-  .ringLab{background:rgba(9,16,32,.75);color:#fff;font:700 11px/1 sans-serif;padding:3px 6px;border-radius:10px;white-space:nowrap;border:1px solid currentColor}
+  .ringLab{background:#fff;font:700 11px/1 sans-serif;padding:3px 6px;border-radius:10px;white-space:nowrap;border:1px solid currentColor}
   .leaflet-control-layers{font-size:12px}
   .ltgTime{position:absolute;z-index:500;left:10px;right:10px;bottom:22px;display:flex;align-items:center;gap:10px;
     padding:8px 12px;border-radius:12px;background:rgba(9,16,32,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
     color:#fff;font-size:12px;border:1px solid rgba(255,255,255,.12)}
-  .ltgTime button{width:34px;height:34px;border-radius:50%;border:0;background:#4FC3F7;color:#06222e;font-size:14px;font-weight:800;cursor:pointer;flex:none}
-  .ltgTime input[type=range]{flex:1;accent-color:#4FC3F7;min-width:0}
+  .ltgTime button{width:34px;height:34px;border-radius:50%;border:0;background:#fff;color:#1B3A8C;font-size:14px;font-weight:800;cursor:pointer;flex:none}
+  .ltgTime input[type=range]{flex:1;accent-color:#fff;min-width:0}
   .ltgTime .t{min-width:92px;text-align:right;font-variant-numeric:tabular-nums}
   .ltgTime .live{font-size:10px;font-weight:800;letter-spacing:.5px;padding:2px 6px;border-radius:8px;background:#FF3B30;flex:none}
   .ltgStatus{font-size:12.5px;margin:6px 0 8px;line-height:1.5}
@@ -129,10 +129,10 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
           <span class="t" id="ltgT">—</span><span class="live" id="ltgLive">LIVE</span>
         </div></div>
       <div class="ltgLeg">
-        <span><i style="background:#FFE14D;box-shadow:0 0 6px #FFE14D"></i>éclair &lt; 10 min</span>
-        <span><i style="background:#FF8A1F"></i>10–30 min</span>
-        <span><i style="background:#C9CFDB"></i>30–60 min</span>
-        <span>▶ rejoue la dernière heure d'éclairs · couches au choix en haut à droite : fond satellite ou sombre, nuages en direct, activité orageuse EUMETSAT</span>
+        <span><i style="background:#D4321A"></i>éclair &lt; 10 min</span>
+        <span><i style="background:#E07B00"></i>10–30 min</span>
+        <span><i style="background:#8A93A6"></i>30–60 min</span>
+        <span>▶ rejoue la dernière heure d'éclairs</span>
         <span>cercles : <b style="color:#D4321A">15 km</b> arrêt des travaux exposés · <b style="color:#E07B00">30 km</b> préparer le repli · <b style="color:#1B3A8C">90 km</b> information</span>
       </div>
       <div class="ltgLeg">Aide à la décision — détection satellite (précision de quelques km, données avec plusieurs minutes de retard).</div>
@@ -458,7 +458,7 @@ function draw(id,labels,datasets,unit){
 
 // ---------------- Foudre temps réel (état publié par l'alerte orage, branche « statut ») ----------------
 const STATUS_URL = "https://raw.githubusercontent.com/ALTERPRO12/eolmed-meteo/statut/orage.json";
-const RING_COL = {90:"#4FC3F7", 30:"#FF9F1C", 15:"#FF3B30"};
+const RING_COL = {90:"#1B3A8C", 30:"#E07B00", 15:"#D4321A"};
 let ltgMap = null, ltgLayer = null, lastSt = null;
 // ---- rejeu de la dernière heure ----
 let radarFrames = [], frameIdx = -1, playTimer = null;
@@ -495,7 +495,7 @@ function drawFlashes(until){
   (lastSt.flashes||[]).forEach(([t,la,lo,d]) => {
     const tt = new Date(t).getTime(); if(tt > ref) return;
     const age = (ref - tt)/60000; if(age > 60) return;
-    const col = age<10?"#FFE14D":age<30?"#FF8A1F":"#C9CFDB", sz = age<10?14:age<30?10:8;
+    const col = age<10?"#D4321A":age<30?"#E07B00":"#8A93A6", sz = age<10?14:age<30?10:8;
     L.marker([la,lo],{icon:L.divIcon({className:"", iconSize:[sz,sz], iconAnchor:[sz/2,sz/2],
       html:'<div class="'+(age<10?"pulse":"")+'" style="color:'+col+';width:'+sz+'px;height:'+sz+'px;line-height:'+sz+'px;text-align:center;font-size:'+(sz-1)+'px;filter:drop-shadow(0 0 4px '+col+')">⚡</div>'})})
       .bindTooltip("éclair " + hm(t) + " · " + Number(d).toFixed(0) + " km du parc").addTo(ltgLayer);
@@ -504,22 +504,9 @@ function drawFlashes(until){
 function initLtgMap(){
   if(ltgMap || typeof L === "undefined") return;
   ltgMap = L.map("ltgMap", {scrollWheelZoom:false, zoomControl:true, attributionControl:true});
-  // fonds de carte
-  const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    {maxZoom:13, attribution:"Imagerie © Esri, Maxar, Earthstar Geographics"});
-  const dark = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    {maxZoom:13, subdomains:"abcd", attribution:"© OpenStreetMap · © CARTO"});
-  const labels = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png",
-    {maxZoom:13, subdomains:"abcd", pane:"overlayPane", opacity:.85});
-  // satellite MTG en direct (EUMETSAT EUMETView, WMS public, ~10 min)
-  const wms = (layer, op) => L.tileLayer.wms("https://view.eumetsat.int/geoserver/wms",
-    {layers:layer, format:"image/png", transparent:true, opacity:op, version:"1.3.0", attribution:"© EUMETSAT"});
-  const clouds = wms("mtg_fd:rgb_geocolour", .55);
-  const storms = wms("mtg_fd:li_afa", .85);
-  sat.addTo(ltgMap); labels.addTo(ltgMap);   // couche EUMETSAT « activité orageuse » au choix (faux signaux possibles)
-  L.control.layers({"Satellite":sat, "Sombre":dark},
-    {"Noms des villes":labels, "Nuages en direct (MTG)":clouds, "Activité orageuse (EUMETSAT)":storms},
-    {position:"topright", collapsed:true}).addTo(ltgMap);
+  // fond de carte clair et sobre (CARTO Voyager), sans surcouche
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+    {maxZoom:13, subdomains:"abcd", attribution:"© OpenStreetMap · © CARTO · foudre EUMETSAT MTG"}).addTo(ltgMap);
   // cercles + étiquettes
   [90,30,15].forEach(r => {
     L.circle([LAT, LON], {radius:r*1000, color:RING_COL[r], weight:r===15?2.5:2, opacity:.95,
@@ -529,7 +516,7 @@ function initLtgMap(){
   });
   // point EolMed (pulsant)
   L.marker([LAT, LON], {icon:L.divIcon({className:"", iconSize:[16,16], iconAnchor:[8,8],
-    html:'<div class="pulse" style="color:#4FC3F7;width:16px;height:16px;border-radius:50%;background:#4FC3F7;border:2px solid #fff;box-shadow:0 0 10px #4FC3F7"></div>'})})
+    html:'<div class="pulse" style="color:#1B3A8C;width:16px;height:16px;border-radius:50%;background:#1B3A8C;border:2px solid #fff;box-shadow:0 0 6px rgba(27,58,140,.6)"></div>'})})
     .addTo(ltgMap).bindTooltip("<b>EolMed</b> · parc éolien flottant", {permanent:true, direction:"right", offset:[10,0]});
   ltgLayer = L.layerGroup().addTo(ltgMap);
   ltgMap.fitBounds(L.latLng(LAT, LON).toBounds(2*95*1000));
@@ -552,7 +539,7 @@ async function loadLtg(){
   else if(st.ring_km) txt = "⚡ <b>Lightning Proximity Alert — " + st.ring_km + " km perimeter</b> · éclair le plus proche à " + near.toFixed(0) + " km";
   else txt = "✅ <b>All clear</b> — aucun éclair à moins de 90 km depuis " + st.hold_min + " min";
   const pnl = document.getElementById("ltgPanel");
-  if(pnl){ const col = (st.stale||old>60) ? "#C9CFDB" : st.ring_km ? RING_COL[st.ring_km] : "#34C759";
+  if(pnl){ const col = (st.stale||old>60) ? "#C9CFDB" : st.ring_km ? ({90:"#7FB2FF",30:"#FFB04D",15:"#FF6B5B"})[st.ring_km] : "#5BD27A";
     const lvl = (st.stale||old>60) ? "⏳ Mise à jour en cours" : st.ring_km ? "⚡ ALERTE " + st.ring_km + " km" : "✓ ALL CLEAR";
     pnl.innerHTML = '<div class="lvl" style="color:'+col+'">'+lvl+'</div>' +
       (near!=null ? 'Éclair le plus proche : <b>'+near.toFixed(0)+' km</b><br>' : 'Aucun éclair &lt; 90 km (60 min)<br>') +
