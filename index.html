@@ -504,9 +504,9 @@ function drawFlashes(until){
 function initLtgMap(){
   if(ltgMap || typeof L === "undefined") return;
   ltgMap = L.map("ltgMap", {scrollWheelZoom:false, zoomControl:true, attributionControl:true});
-  // fond de carte clair et sobre (CARTO Voyager), sans surcouche
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    {maxZoom:13, subdomains:"abcd", attribution:"© OpenStreetMap · © CARTO · foudre EUMETSAT MTG"}).addTo(ltgMap);
+  // fond de carte OpenStreetMap standard, sans surcouche
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {maxZoom:13, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · foudre EUMETSAT MTG'}).addTo(ltgMap);
   // cercles + étiquettes
   [90,30,15].forEach(r => {
     L.circle([LAT, LON], {radius:r*1000, color:RING_COL[r], weight:r===15?2.5:2, opacity:.95,
