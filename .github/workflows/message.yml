@@ -1,0 +1,44 @@
+# Envoi d'un message texte aux équipes (liste EOLMED_EMAIL_TO) depuis la boîte du rapport.
+# Le fichier (dans messages/) : 1re ligne = objet, puis le corps. Réponses vers nicolasdalmon@alterproject.fr.
+name: Message aux équipes
+
+on:
+  workflow_dispatch:
+    inputs:
+      fichier:
+        description: "Fichier du message (dans messages/)"
+        required: true
+        default: "rappel-fin-test-02-12.txt"
+      to:
+        description: "Destinataire(s) de test, séparés par des virgules (vide = liste complète)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  envoyer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r report/requirements.txt
+      - name: Envoyer
+        working-directory: report
+        env:
+          EOLMED_SMTP_SERVER: ${{ secrets.EOLMED_SMTP_SERVER }}
+          EOLMED_SMTP_PORT: ${{ secrets.EOLMED_SMTP_PORT }}
+          EOLMED_SMTP_USER: ${{ secrets.EOLMED_SMTP_USER }}
+          EOLMED_SMTP_PASSWORD: ${{ secrets.EOLMED_SMTP_PASSWORD }}
+          EOLMED_EMAIL_TO: ${{ secrets.EOLMED_EMAIL_TO }}
+          FICHIER: ${{ inputs.fichier }}
+          TEST_TO: ${{ inputs.to }}
+        run: |
+          case "$FICHIER" in */*|..*) echo "nom de fichier invalide"; exit 1;; esac
+          args=(--send-text "../messages/$FICHIER")
+          if [ -n "$TEST_TO" ]; then args+=(--to "$TEST_TO"); fi
+          python eolmed_weather_report.py "${args[@]}"

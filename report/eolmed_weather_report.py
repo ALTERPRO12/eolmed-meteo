@@ -1419,6 +1419,7 @@ def send_text_message(path):
     msg["From"] = CONFIG["email_from"]
     msg["To"] = ", ".join(CONFIG["email_to"])
     msg["Subject"] = subject
+    msg["Reply-To"] = CONFIG["feedback_to"]
     with smtplib.SMTP(CONFIG["smtp_server"], CONFIG["smtp_port"], timeout=30) as s:
         s.ehlo(); s.starttls(); s.ehlo()
         s.login(CONFIG["email_from"], CONFIG["email_password"])

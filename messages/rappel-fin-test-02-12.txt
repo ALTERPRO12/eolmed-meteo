@@ -1,0 +1,24 @@
+EolMed – Rapport météo : dernier jour de test demain 02/12, passage en opérationnel
+
+Bonjour à toutes et à tous,
+
+Petit rappel : la phase de test du rapport météo-océanique EolMed se termine demain, mercredi 2 décembre 2026.
+
+À partir du jeudi 3 décembre 2026 :
+- le rapport passe à 100 % en opérationnel (fin de la mention [TEST] dans l'objet et dans le PDF) ;
+- les bulletins StormGeo sont arrêtés : le rapport EolMed (mail 4 fois par jour + page web / app Eolmet) devient la référence météo du site.
+
+Nouveautés des prochains jours :
+- rapport plus court : tableaux et graphiques limités aux heures de travail (06:00–18:00) ;
+- risque foudre sur 3 niveaux (faible / modéré / fort), qui tient compte de la vigilance orages de Météo-France pour l'Aude ;
+- alerte automatique par mail dès que Météo-France place l'Aude en vigilance orange ou rouge (vent violent, orages, vagues-submersion, pluie-inondation), puis à la fin de la vigilance ;
+- alerte orage en temps réel (détection satellite des éclairs autour du parc), d'abord en essai interne avant d'être ouverte à tous.
+
+Le rapport et les alertes restent une aide à la décision : le go / no-go final appartient au coordinateur marine.
+
+Vos dernières remarques sont les bienvenues d'ici demain soir, en réponse à ce mail.
+
+Merci à tous pour vos retours pendant la phase de test.
+
+Bien cordialement,
+Nicolas Dalmon
