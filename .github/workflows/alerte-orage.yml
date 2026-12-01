@@ -2,7 +2,9 @@
 # Déclenchement toutes les 5 min par cron-job.org (workflow_dispatch), et en secours par le
 # planificateur GitHub (toutes les 10 min, souvent retardé). Aucun ordinateur allumé nécessaire.
 # L'état (niveau en cours, éclairs récents) passe d'un passage à l'autre par le cache GitHub Actions.
-# Secrets : EUMETSAT_CONSUMER_KEY, EUMETSAT_CONSUMER_SECRET, EOLMED_ALERT_TO,
+# + vigilance Météo-France orange/rouge sur l'Aude (vent, orages, vagues-submersion, pluie-inondation).
+# + vigilance Météo-France orange/rouge sur l'Aude (vent, orages, vagues-submersion, pluie-inondation).
+# Secrets : EUMETSAT_CONSUMER_KEY, EUMETSAT_CONSUMER_SECRET, EOLMED_ALERT_TO, EOLMED_MF_API_KEY, EOLMED_MF_API_KEY,
 #           EOLMED_SMTP_SERVER, EOLMED_SMTP_PORT, EOLMED_SMTP_USER, EOLMED_SMTP_PASSWORD
 name: Alerte orage EolMed
 
@@ -49,6 +51,8 @@ jobs:
           EUMETSAT_CONSUMER_KEY: ${{ secrets.EUMETSAT_CONSUMER_KEY }}
           EUMETSAT_CONSUMER_SECRET: ${{ secrets.EUMETSAT_CONSUMER_SECRET }}
           EOLMED_ALERT_TO: ${{ secrets.EOLMED_ALERT_TO }}
+          EOLMED_MF_API_KEY: ${{ secrets.EOLMED_MF_API_KEY }}
+          EOLMED_MF_API_KEY: ${{ secrets.EOLMED_MF_API_KEY }}
           EOLMED_SMTP_SERVER: ${{ secrets.EOLMED_SMTP_SERVER }}
           EOLMED_SMTP_PORT: ${{ secrets.EOLMED_SMTP_PORT }}
           EOLMED_SMTP_USER: ${{ secrets.EOLMED_SMTP_USER }}

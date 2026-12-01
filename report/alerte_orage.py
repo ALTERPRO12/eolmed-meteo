@@ -24,6 +24,11 @@ Variables d'environnement :
   EUMETSAT_CONSUMER_KEY / EUMETSAT_CONSUMER_SECRET   clés API EUMETSAT (secrets GitHub)
   EOLMED_SMTP_SERVER / _PORT / _USER / _PASSWORD     même boîte d'envoi que le rapport
   EOLMED_ALERT_TO                                    destinataires des alertes (virgules)
+  EOLMED_MF_API_KEY                                  clé API Météo-France (vigilance)
+
+VIGILANCE ORANGE / ROUGE (01/12/2026) : à chaque passage (au plus toutes les 15 min), lecture de la
+vigilance Météo-France de l'Aude (11) pour aujourd'hui et demain. Mail dès qu'un phénomène utile au
+site passe en orange ou rouge (vent violent, orages, vagues-submersion, pluie-inondation), puis à la fin.
 
 Usage :
   python3 alerte_orage.py                    # passage normal
@@ -61,6 +66,8 @@ CFG = {
 }
 
 LEVELS = ["CALME", "PRE-ALERTE", "ALERTE"]
+VIG_PHEN = {"1": "Vent violent", "2": "Pluie-inondation", "3": "Orages", "9": "Vagues-submersion"}
+VIG_COL = {3: "ORANGE", 4: "ROUGE"}
 LI_EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
 # =============================================================================
@@ -233,6 +240,92 @@ def summary(state, now):
     return s
 
 # =============================================================================
+# Vigilance Météo-France (orange / rouge)
+# =============================================================================
+
+def parse_vigilance_all(js, dept="11"):
+    """{(echeance 'J'/'J1', id phénomène): couleur 1-4} pour le département (et ses domaines côtiers 11xx)."""
+    out = {}
+    for per in (js.get("product") or js).get("periods") or []:
+        ech = str(per.get("echeance", "")).upper().replace("+", "")
+        if ech not in ("J", "J1"):
+            continue
+        for dom in (per.get("timelaps") or {}).get("domain_ids") or []:
+            did = str(dom.get("domain_id"))
+            if not (did == dept or (did.startswith(dept) and len(did) == 4)):
+                continue
+            for ph in dom.get("phenomenon_items") or []:
+                pid = str(ph.get("phenomenon_id"))
+                try:
+                    col = int(float(ph.get("phenomenon_max_color_id") or 1))
+                except (TypeError, ValueError):
+                    col = 1
+                out[(ech, pid)] = max(out.get((ech, pid), 1), col)
+    return out
+
+def check_vigilance(state, now):
+    """Retourne les événements de vigilance à notifier : [('VIG', (début, fin))]."""
+    key = os.environ.get("EOLMED_MF_API_KEY", "")
+    last = state.get("vig_checked")
+    if not key or (last and now - parse_iso(last) < timedelta(minutes=15)):
+        return []
+    import requests
+    try:
+        r = requests.get("https://public-api.meteofrance.fr/public/DPVigilance/v1/cartevigilance/encours",
+                         headers={"apikey": key, "accept": "application/json"}, timeout=20)
+        r.raise_for_status()
+        vig = parse_vigilance_all(r.json())
+    except Exception as e:
+        print("  ⚠ vigilance Météo-France indisponible : %s" % e)
+        return []
+    state["vig_checked"] = iso(now)
+    today = now.astimezone(PARIS).date()
+    cur = {}
+    for (ech, pid), col in vig.items():
+        if pid in VIG_PHEN and col >= 3:
+            d = today if ech == "J" else today + timedelta(days=1)
+            cur["%s|%s" % (d.isoformat(), pid)] = col
+    old = state.get("vig_active", {})
+    # on oublie les jours passés
+    old = {k: v for k, v in old.items() if k.split("|")[0] >= today.isoformat()}
+    new = {k: v for k, v in cur.items() if old.get(k, 0) < v}
+    gone = {k: v for k, v in old.items() if k not in cur and k.split("|")[0] == today.isoformat()}
+    state["vig_active"] = cur
+    print("  vigilance orange/rouge : %s" % (", ".join("%s %s %s" % (k.split("|")[0], VIG_PHEN[k.split("|")[1]], VIG_COL[v]) for k, v in cur.items()) or "aucune"))
+    return [("VIG", (new, gone, cur))] if (new or gone) else []
+
+def compose_vigilance(data, now):
+    new, gone, cur = data
+    def lab(k, v):
+        d, pid = k.split("|")
+        dd = datetime.strptime(d, "%Y-%m-%d").date()
+        when = "aujourd'hui" if dd == now.astimezone(PARIS).date() else "demain " + dd.strftime("%d/%m")
+        return "%s — vigilance %s (%s)" % (VIG_PHEN[pid], VIG_COL[v], when)
+    if new:
+        worst = max(new.values())
+        subj = "⚠ Vigilance %s Météo-France — Aude : %s" % (VIG_COL[worst], ", ".join(sorted({VIG_PHEN[k.split('|')[1]] for k in new})))
+        color = "#D4321A" if worst == 4 else "#E07B00"
+        head = "Vigilance %s en cours ou prévue sur l'Aude (département du site EolMed)" % VIG_COL[worst]
+        action = ("Vérifier le planning des opérations en mer, consulter le rapport EolMed et le bulletin Météo-France. "
+                  "Décision finale : coordinateur marine.")
+    else:
+        subj = "EolMed — fin de vigilance orange Météo-France (Aude)"
+        color, head = "#2E9E50", "Fin de vigilance orange/rouge pour : " + ", ".join(VIG_PHEN[k.split("|")[1]] for k in gone)
+        action = "Retour à une vigilance jaune ou verte. Opérations selon le rapport EolMed et la décision du coordinateur marine."
+    items = [lab(k, v) for k, v in sorted(cur.items())] or ["aucune vigilance orange ou rouge en cours"]
+    link = "https://vigilance.meteofrance.fr/fr/aude"
+    html = ("<html><body style='font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#1E2433'>"
+            "<div style='background:%s;color:#fff;padding:10px 12px;font-size:16px;font-weight:bold'>%s</div>"
+            "<p><b>%s</b></p><ul>%s</ul><p>%s</p>"
+            "<p>Détail officiel : <a href='%s'>%s</a> · Carte EolMed : <a href='%s'>%s</a></p>"
+            "<p style='color:#6B7385;font-size:11px'>Source : vigilance Météo-France (API publique). Envoyé à %s (heure de Paris) · "
+            "EolMed alerte (automatique)</p></body></html>") % (
+        color, subj, head, "".join("<li>%s</li>" % x for x in items), action, link, link, CFG["web"], CFG["web"],
+        now.astimezone(PARIS).strftime("%d/%m/%Y %H:%M"))
+    text = "%s\n\n%s\n- %s\n\n%s\n\nDétail : %s\n" % (subj, head, "\n- ".join(items), action, link)
+    return subj, text, html
+
+# =============================================================================
 # Mails
 # =============================================================================
 
@@ -357,11 +450,12 @@ def main():
         print("  ⚠ données MTG-LI indisponibles : %s" % e)
         fl, newest = [], None
     events = update(state, fl, newest, now)
+    events += check_vigilance(state, now)
     print("  niveau : %s · données jusqu'à %s · retard %s min · %d éclair(s) < %d km en mémoire"
           % (state["level"], hl(parse_iso(state["data_end"])) if state.get("data_end") else "—",
              state.get("age_min"), len(state["flashes"]), CFG["r_pre_km"]))
     for ev, old in events:
-        subj, text, html = compose(ev, old, state, now)
+        subj, text, html = compose_vigilance(old, now) if ev == "VIG" else compose(ev, old, state, now)
         if args.dry_run:
             print("---- (dry-run) ----\n" + text)
         else:

@@ -97,6 +97,7 @@ jobs:
           EOLMED_SMTP_USER: ${{ secrets.EOLMED_SMTP_USER }}
           EOLMED_SMTP_PASSWORD: ${{ secrets.EOLMED_SMTP_PASSWORD }}
           EOLMED_EMAIL_TO: ${{ secrets.EOLMED_EMAIL_TO }}
+          EOLMED_MF_API_KEY: ${{ secrets.EOLMED_MF_API_KEY }}
           EOLMED_OUTPUT_DIR: ${{ github.workspace }}/out
           MODE: ${{ inputs.mode }}
           TEST_TO: ${{ inputs.to }}
