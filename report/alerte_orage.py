@@ -122,6 +122,7 @@ def parse_lfl_netcdf(raw, lat0, lon0, radius_km):
         if tv is None:
             return out
         sec = np.ma.filled(ds.variables[tv][:].astype("f8"), np.nan)
+    parse_lfl_netcdf.last_total = int(np.isfinite(lat).sum())   # éclairs dans tout le fichier (contrôle de lecture)
     ok = np.isfinite(lat) & np.isfinite(lon) & np.isfinite(sec) & (np.abs(sec) < 1e10)
     # pré-filtre rapide en degrés, puis distance exacte
     dlat = radius_km / 111.0 + 0.05
@@ -193,7 +194,7 @@ def fetch_new_flashes(state, now):
         if pid in seen:
             continue
         bodies = [e for e in p.entries if "BODY" in os.path.basename(e) and e.endswith(".nc")]
-        n = 0
+        n, tot = 0, 0
         for entry in bodies:
             with p.open(entry=entry) as f:
                 raw = f.read()
@@ -203,8 +204,10 @@ def fetch_new_flashes(state, now):
             got = parse_lfl_netcdf(raw, CFG["lat"], CFG["lon"], max(CFG["rings_km"]))
             flashes += got
             n += len(got)
+            tot += getattr(parse_lfl_netcdf, "last_total", 0)
         seen[pid] = iso(end)
-        print("  produit %s (fin %s) : %d éclair(s) < %d km" % (pid[-40:], hl(end), n, max(CFG["rings_km"])))
+        print("  produit %s (fin %s) : %d éclair(s) < %d km · %d sur tout le disque (%d fichier(s))"
+              % (pid[-40:], hl(end), n, max(CFG["rings_km"]), tot, len(bodies)))
     return flashes, newest
 
 # =============================================================================
