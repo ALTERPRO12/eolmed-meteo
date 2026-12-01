@@ -11,7 +11,20 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Eolmet">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<script>if("serviceWorker" in navigator) addEventListener("load",()=>navigator.serviceWorker.register("sw.js"));</script>
+<script>
+// app Eolmet : mise à jour automatique (nouvelle version installée puis page rechargée une fois)
+if("serviceWorker" in navigator) addEventListener("load", async () => {
+  try{
+    const reg = await navigator.serviceWorker.register("sw.js", {updateViaCache: "none"});
+    const check = () => reg.update().catch(()=>{});
+    check(); setInterval(check, 15*60*1000);
+    document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") check(); });
+    const hadController = !!navigator.serviceWorker.controller;   // pas de rechargement à la toute première visite
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if(!hadController || reloaded) return; reloaded = true; location.reload(); });
+  }catch(e){}
+});
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
