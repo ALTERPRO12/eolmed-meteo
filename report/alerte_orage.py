@@ -132,6 +132,26 @@ def parse_lfl_netcdf(raw, lat0, lon0, radius_km):
             out.append((LI_EPOCH + timedelta(seconds=float(s)), float(la), float(lo), d))
     return out
 
+def check_eumetsat_keys(key, secret):
+    """Teste les clés sur le serveur de jetons EUMETSAT ; essaie aussi l'ordre inverse (clés inversées).
+    Affiche le code et le message d'erreur du serveur, jamais les clés."""
+    import requests
+    url = "https://api.eumetsat.int/token"
+    for label, pair in (("ordre normal", (key, secret)), ("ordre inversé", (secret, key))):
+        try:
+            r = requests.post(url, data={"grant_type": "client_credentials"}, auth=pair, timeout=20)
+        except Exception as e:
+            print("  test jeton EUMETSAT (%s) : erreur réseau %s" % (label, e))
+            continue
+        if r.status_code == 200:
+            print("  ✅ jeton EUMETSAT obtenu (%s)" % label)
+            if label != "ordre normal":
+                print("  ⚠ les deux clés sont inversées dans GitHub : utilisées dans le bon ordre automatiquement")
+            return pair
+        body = "".join(ch for ch in r.text[:200] if ch.isprintable())
+        print("  ✗ jeton EUMETSAT refusé (%s) : HTTP %s · %s" % (label, r.status_code, body))
+    raise RuntimeError("clés EUMETSAT refusées dans les deux ordres")
+
 def fetch_new_flashes(state, now):
     """Télécharge les produits LFL pas encore traités. Retourne (éclairs, fin_données_la_plus_récente)."""
     import eumdac
@@ -142,6 +162,7 @@ def fetch_new_flashes(state, now):
           % (len(raw_k), len(key), len(raw_s), len(secret)))
     if not key or not secret:
         raise RuntimeError("clés EUMETSAT absentes (EUMETSAT_CONSUMER_KEY / EUMETSAT_CONSUMER_SECRET)")
+    key, secret = check_eumetsat_keys(key, secret)
     ds = eumdac.DataStore(eumdac.AccessToken((key, secret)))
     coll = ds.get_collection(CFG["collection"])
     start = now - timedelta(minutes=CFG["lookback_min"])
