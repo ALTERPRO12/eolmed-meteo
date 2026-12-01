@@ -1087,7 +1087,7 @@ def build_pdf(rows, days, meta, output_path):
         "<b>Colour code</b> — green: below %d%% of limit · amber: %d–100%% of limit · red: limit reached. "
         "Limits: Hs %.1f m · gust %d m %d m/s · mean wind %d m %d m/s · lightning HIGH · MOSS: Hs ≥ max operating Hs for Tp. "
         "First cell of each row (date) = worst criterion of the hour. <b>Conf</b> (model confidence): green high (≤48 h and AROME/ECMWF agree), "
-        "amber medium, red low (&gt; 96 h). The table shows working hours %s only."
+        "amber medium, red low (&gt; 96 h). The table shows working hours %s plus one hour before and after (grey rows, not counted)."
         % (CONFIG["warn_ratio"] * 100, CONFIG["warn_ratio"] * 100, L["hs"], zL, L["wgL"], zH, L["wsH"], WL),
         "<b>Columns</b> — Ws = mean wind speed, Wg = gust, number = height above sea (m). Dir = direction the wind / waves come FROM (°, 0 = North, 90 = East). "
         "Hs = significant wave height, Hmax = estimated max wave (1.86 × Hs), Tp = peak period, Tm = mean period. "
@@ -1151,7 +1151,9 @@ def build_pdf(rows, days, meta, output_path):
     def cell(txt, bold=False, color=TEXT):
         return P(txt, 6.2, bold, color, TA_CENTER, 7.1)
 
-    sel = [r for r in rows if r["work"] and (r["lead"] <= 48 or (r["lead"] <= 120 and r["dt"].hour % 3 == 0)
+    # tableau : heures de travail + 1 h avant et 1 h après (05:00 -> 18:00), ces deux heures en gris
+    in_tab = lambda r: CONFIG["work_start"] - 1 <= r["dt"].hour <= CONFIG["work_end"]
+    sel = [r for r in rows if in_tab(r) and (r["lead"] <= 48 or (r["lead"] <= 120 and r["dt"].hour % 3 == 0)
                                              or r["dt"].hour % 6 == 0)]
     by_day = []
     for r in sel:
