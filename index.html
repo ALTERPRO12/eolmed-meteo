@@ -87,6 +87,13 @@
   @media(prefers-reduced-motion:reduce){.pulse::after{animation:none}}
   .ringLab{background:rgba(9,16,32,.75);color:#fff;font:700 11px/1 sans-serif;padding:3px 6px;border-radius:10px;white-space:nowrap;border:1px solid currentColor}
   .leaflet-control-layers{font-size:12px}
+  .ltgTime{position:absolute;z-index:500;left:10px;right:10px;bottom:22px;display:flex;align-items:center;gap:10px;
+    padding:8px 12px;border-radius:12px;background:rgba(9,16,32,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    color:#fff;font-size:12px;border:1px solid rgba(255,255,255,.12)}
+  .ltgTime button{width:34px;height:34px;border-radius:50%;border:0;background:#4FC3F7;color:#06222e;font-size:14px;font-weight:800;cursor:pointer;flex:none}
+  .ltgTime input[type=range]{flex:1;accent-color:#4FC3F7;min-width:0}
+  .ltgTime .t{min-width:92px;text-align:right;font-variant-numeric:tabular-nums}
+  .ltgTime .live{font-size:10px;font-weight:800;letter-spacing:.5px;padding:2px 6px;border-radius:8px;background:#FF3B30;flex:none}
   .ltgStatus{font-size:12.5px;margin:6px 0 8px;line-height:1.5}
   .ltgLeg{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:var(--muted);margin-top:6px}
   .ltgLeg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
@@ -115,12 +122,17 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
     <section class="card">
       <h2>Foudre en temps réel autour du parc <span class="hint">satellite EUMETSAT MTG · cercles 15 / 30 / 90 km · éclairs des 60 dernières min</span></h2>
       <div class="ltgStatus" id="ltgStatus">Chargement de la surveillance foudre…</div>
-      <div id="ltgWrap"><div id="ltgMap"></div><div class="ltgPanel" id="ltgPanel">Chargement…</div></div>
+      <div id="ltgWrap"><div id="ltgMap"></div><div class="ltgPanel" id="ltgPanel">Chargement…</div>
+        <div class="ltgTime" id="ltgTime">
+          <button id="ltgPlay" aria-label="Rejouer la dernière heure" title="Rejouer la dernière heure">▶</button>
+          <input type="range" id="ltgSlider" min="0" max="0" value="0" aria-label="Heure affichée">
+          <span class="t" id="ltgT">—</span><span class="live" id="ltgLive">LIVE</span>
+        </div></div>
       <div class="ltgLeg">
         <span><i style="background:#FFE14D;box-shadow:0 0 6px #FFE14D"></i>éclair &lt; 10 min</span>
         <span><i style="background:#FF8A1F"></i>10–30 min</span>
         <span><i style="background:#C9CFDB"></i>30–60 min</span>
-        <span>couches au choix (en haut à droite de la carte) : fond satellite ou sombre · nuages en direct · activité orageuse EUMETSAT</span>
+        <span>radar de pluie en direct (RainViewer) · ▶ rejoue la dernière heure (radar + éclairs) · couches au choix en haut à droite : fond satellite ou sombre, nuages en direct, activité orageuse EUMETSAT</span>
         <span>cercles : <b style="color:#D4321A">15 km</b> arrêt des travaux exposés · <b style="color:#E07B00">30 km</b> préparer le repli · <b style="color:#1B3A8C">90 km</b> information</span>
       </div>
       <div class="ltgLeg">Aide à la décision — détection satellite (précision de quelques km, données avec plusieurs minutes de retard).</div>
@@ -447,7 +459,60 @@ function draw(id,labels,datasets,unit){
 // ---------------- Foudre temps réel (état publié par l'alerte orage, branche « statut ») ----------------
 const STATUS_URL = "https://raw.githubusercontent.com/ALTERPRO12/eolmed-meteo/statut/orage.json";
 const RING_COL = {90:"#4FC3F7", 30:"#FF9F1C", 15:"#FF3B30"};
-let ltgMap = null, ltgLayer = null;
+let ltgMap = null, ltgLayer = null, radarGroup = null, lastSt = null;
+// ---- radar RainViewer + rejeu ----
+let radarFrames = [], radarLayers = {}, frameIdx = -1, playTimer = null;
+async function loadRadar(){
+  try{
+    const j = await (await fetch("https://api.rainviewer.com/public/weather-maps.json", {cache:"no-store"})).json();
+    const host = j.host, past = (j.radar && j.radar.past) || [];
+    radarFrames = past.slice(-7).map(f => ({t:f.time*1000, url:host + f.path + "/256/{z}/{x}/{y}/2/1_1.png"}));
+  }catch(e){ radarFrames = []; }
+  const sl = document.getElementById("ltgSlider");
+  sl.max = Math.max(0, radarFrames.length - 1); sl.value = sl.max;
+  showFrame(radarFrames.length - 1, true);
+}
+function radarLayer(i){
+  const f = radarFrames[i]; if(!f) return null;
+  if(!radarLayers[f.url]) radarLayers[f.url] = L.tileLayer(f.url, {opacity:0, maxNativeZoom:7, maxZoom:13, zIndex:300,
+    attribution:'radar <a href="https://www.rainviewer.com">RainViewer</a>'});
+  return radarLayers[f.url];
+}
+function showFrame(i, live){
+  if(!ltgMap) return;
+  frameIdx = i;
+  Object.values(radarLayers).forEach(l => l.setOpacity(0));
+  const lay = radarLayer(i);
+  if(lay && radarGroup){ if(!radarGroup.hasLayer(lay)) radarGroup.addLayer(lay); lay.setOpacity(.65);
+    const nx = radarLayer(i + 1); if(nx && !radarGroup.hasLayer(nx)) radarGroup.addLayer(nx); }   // préchargement
+  const isLive = live || i >= radarFrames.length - 1;
+  const t = isLive ? null : radarFrames[i].t;
+  document.getElementById("ltgT").textContent = radarFrames[i] ? (isLive ? "maintenant · radar " : "") + hm(new Date(radarFrames[i].t).toISOString()) : "—";
+  document.getElementById("ltgLive").style.visibility = isLive ? "visible" : "hidden";
+  drawFlashes(t);
+}
+function play(){
+  const b = document.getElementById("ltgPlay");
+  if(playTimer){ clearInterval(playTimer); playTimer = null; b.textContent = "▶"; return; }
+  if(!radarFrames.length) return;
+  b.textContent = "❚❚"; let i = 0; showFrame(i);
+  document.getElementById("ltgSlider").value = i;
+  playTimer = setInterval(() => { i++; if(i >= radarFrames.length){ clearInterval(playTimer); playTimer = null; b.textContent = "▶"; return; }
+    document.getElementById("ltgSlider").value = i; showFrame(i); }, 900);
+}
+function drawFlashes(until){
+  if(!ltgLayer || !lastSt) return;
+  ltgLayer.clearLayers();
+  const ref = until || (lastSt.data_end ? new Date(lastSt.data_end).getTime() : Date.now());
+  (lastSt.flashes||[]).forEach(([t,la,lo,d]) => {
+    const tt = new Date(t).getTime(); if(tt > ref) return;
+    const age = (ref - tt)/60000; if(age > 60) return;
+    const col = age<10?"#FFE14D":age<30?"#FF8A1F":"#C9CFDB", sz = age<10?14:age<30?10:8;
+    L.marker([la,lo],{icon:L.divIcon({className:"", iconSize:[sz,sz], iconAnchor:[sz/2,sz/2],
+      html:'<div class="'+(age<10?"pulse":"")+'" style="color:'+col+';width:'+sz+'px;height:'+sz+'px;line-height:'+sz+'px;text-align:center;font-size:'+(sz-1)+'px;filter:drop-shadow(0 0 4px '+col+')">⚡</div>'})})
+      .bindTooltip("éclair " + hm(t) + " · " + Number(d).toFixed(0) + " km du parc").addTo(ltgLayer);
+  });
+}
 function initLtgMap(){
   if(ltgMap || typeof L === "undefined") return;
   ltgMap = L.map("ltgMap", {scrollWheelZoom:false, zoomControl:true, attributionControl:true});
@@ -463,9 +528,10 @@ function initLtgMap(){
     {layers:layer, format:"image/png", transparent:true, opacity:op, version:"1.3.0", attribution:"© EUMETSAT"});
   const clouds = wms("mtg_fd:rgb_geocolour", .55);
   const storms = wms("mtg_fd:li_afa", .85);
-  sat.addTo(ltgMap); labels.addTo(ltgMap);   // couche EUMETSAT « activité orageuse » au choix (faux signaux possibles)
+  radarGroup = L.layerGroup();
+  sat.addTo(ltgMap); radarGroup.addTo(ltgMap); labels.addTo(ltgMap);   // couche EUMETSAT « activité orageuse » au choix (faux signaux possibles)
   L.control.layers({"Satellite":sat, "Sombre":dark},
-    {"Noms des villes":labels, "Nuages en direct (MTG)":clouds, "Activité orageuse (EUMETSAT)":storms},
+    {"Radar pluie (RainViewer)":radarGroup, "Noms des villes":labels, "Nuages en direct (MTG)":clouds, "Activité orageuse (EUMETSAT)":storms},
     {position:"topright", collapsed:true}).addTo(ltgMap);
   // cercles + étiquettes
   [90,30,15].forEach(r => {
@@ -490,12 +556,8 @@ async function loadLtg(){
   try { const r = await fetch(STATUS_URL + "?t=" + Date.now(), {cache:"no-store"}); if(!r.ok) throw 0; st = await r.json(); }
   catch(e){ box.textContent = "Surveillance foudre : en attente des premières données satellite."; bar.style.display="none"; return; }
   const now = Date.now(), ref = st.data_end ? new Date(st.data_end).getTime() : now;
-  if(ltgLayer){ ltgLayer.clearLayers();
-    (st.flashes||[]).forEach(([t,la,lo,d]) => { const age=(ref-new Date(t).getTime())/60000;
-      const col = age<10?"#FFE14D":age<30?"#FF8A1F":"#C9CFDB", sz = age<10?14:age<30?10:8;
-      L.marker([la,lo],{icon:L.divIcon({className:"", iconSize:[sz,sz], iconAnchor:[sz/2,sz/2],
-        html:'<div class="'+(age<10?"pulse":"")+'" style="color:'+col+';width:'+sz+'px;height:'+sz+'px;line-height:'+sz+'px;text-align:center;font-size:'+(sz-1)+'px;filter:drop-shadow(0 0 4px '+col+')">⚡</div>'})})
-        .bindTooltip("éclair " + hm(t) + " · " + Number(d).toFixed(0) + " km du parc").addTo(ltgLayer); }); }
+  lastSt = st;
+  if(!playTimer && (frameIdx < 0 || frameIdx >= radarFrames.length - 1)) drawFlashes(null);
   const old = (now - new Date(st.updated).getTime())/60000;
   const n = (st.flashes||[]).length, near = n ? Math.min(...st.flashes.map(f=>f[3])) : null;
   let txt;
@@ -523,11 +585,14 @@ async function loadLtg(){
   } else bar.style.display="none";
 }
 
-document.getElementById("refresh").onclick=e=>{e.preventDefault(); load(); loadLtg(); document.getElementById("windy").src=windyUrl();};
+document.getElementById("refresh").onclick=e=>{e.preventDefault(); load(); loadLtg().then(loadRadar); document.getElementById("windy").src=windyUrl();};
 load();
-loadLtg();
+loadLtg().then(loadRadar);
+document.getElementById("ltgPlay").onclick = play;
+document.getElementById("ltgSlider").oninput = e => { if(playTimer){ clearInterval(playTimer); playTimer = null; document.getElementById("ltgPlay").textContent = "▶"; }
+  showFrame(+e.target.value); };
 setInterval(load, 30*60*1000);
-setInterval(loadLtg, 2*60*1000);
+setInterval(() => { loadLtg(); if(!playTimer) loadRadar(); }, 2*60*1000);
 </script>
 </body>
 </html>
