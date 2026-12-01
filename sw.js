@@ -1,5 +1,5 @@
 // EolMed MetOcean Live — service worker : réseau d'abord, dernière version en cache si hors connexion
-const C = "eolmed-v1";
+const C = "eolmed-v1-ltg";
 const CORE = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./apple-touch-icon.png"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(CORE))); });
 self.addEventListener("activate", e => e.waitUntil(

@@ -18,7 +18,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write   # publication de l'état (branche « statut ») pour la page web
   actions: write
 
 concurrency:
@@ -55,8 +55,20 @@ jobs:
           EOLMED_SMTP_PORT: ${{ secrets.EOLMED_SMTP_PORT }}
           EOLMED_SMTP_USER: ${{ secrets.EOLMED_SMTP_USER }}
           EOLMED_SMTP_PASSWORD: ${{ secrets.EOLMED_SMTP_PASSWORD }}
+          ORAGE_STATUS_OUT: ${{ runner.temp }}/orage.json
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then python alerte_orage.py --dry-run; else python alerte_orage.py; fi
+      - name: Publier l'état pour la page web (branche statut, 1 seul commit écrasé)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="${{ runner.temp }}/orage.json"
+          [ -f "$f" ] || exit 0
+          d=$(mktemp -d); cp "$f" "$d/orage.json"; cd "$d"
+          git init -q -b statut && git add orage.json
+          git -c user.name="eolmed-bot" -c user.email="eolmet@alterproject.fr" commit -qm "État alerte orage"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" statut
       - name: Enregistrer l'état
         if: always()
         uses: actions/cache/save@v4

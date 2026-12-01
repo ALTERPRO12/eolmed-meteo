@@ -13,6 +13,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <script>if("serviceWorker" in navigator) addEventListener("load",()=>navigator.serviceWorker.register("sw.js"));</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
   :root{--navy:#1B3A8C;--navyd:#12285F;--red:#D4321A;--sky:#E8EEF8;--grey:#F4F6FA;--line:#C9D3E6;--text:#1E2433;--muted:#6B7385;
         --g:#2E9E50;--gbg:#D3EFD9;--a:#E9A100;--abg:#FFE3A8;--r:#D4321A;--rbg:#F7B9B0}
@@ -69,6 +71,14 @@
     .btns{flex-wrap:nowrap;overflow-x:auto}
     .strip div{font-size:7px} .chartbox{height:220px}
   }
+  /* bandeau d'alerte + carte foudre */
+  #alertBar{display:none;padding:10px 18px;color:#fff;font-weight:700;font-size:14px;line-height:1.4}
+  #alertBar small{display:block;font-weight:400;font-size:12px;opacity:.95}
+  #ltgMap{width:100%;height:460px;border-radius:6px;z-index:0}
+  .ltgStatus{font-size:12.5px;margin:6px 0 8px;line-height:1.5}
+  .ltgLeg{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:var(--muted);margin-top:6px}
+  .ltgLeg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+  @media(max-width:640px){#ltgMap{height:340px}}
 footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px;margin:0 auto}
   a{color:var(--navy)}
 </style>
@@ -85,8 +95,23 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
   </div>
 </header>
 
+<div id="alertBar"></div>
 <main>
   <div class="grid">
+    <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+    <!-- CARTE FOUDRE -->
+    <section class="card">
+      <h2>Foudre en temps réel autour du parc <span class="hint">satellite EUMETSAT MTG · cercles 15 / 30 / 90 km · éclairs des 60 dernières min</span></h2>
+      <div class="ltgStatus" id="ltgStatus">Chargement de la surveillance foudre…</div>
+      <div id="ltgMap"></div>
+      <div class="ltgLeg">
+        <span><i style="background:#D4321A"></i>éclair &lt; 10 min</span>
+        <span><i style="background:#E07B00"></i>10–30 min</span>
+        <span><i style="background:#8A93A6"></i>30–60 min</span>
+        <span>cercles : <b style="color:#D4321A">15 km</b> arrêt des travaux exposés · <b style="color:#E07B00">30 km</b> préparer le repli · <b style="color:#1B3A8C">90 km</b> information</span>
+      </div>
+      <div class="ltgLeg">Aide à la décision — détection satellite (précision de quelques km, données avec plusieurs minutes de retard). Ne remplace pas un service de détection foudre certifié.</div>
+    </section>
     <!-- CARTE -->
     <section class="card">
       <h2>Carte animée <span class="hint">source Windy.com · cliquer sur la carte pour le détail d'un point</span></h2>
@@ -94,6 +119,7 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
       <div class="btns" id="productBtns"><span class="lab">Modèle</span></div>
       <iframe id="windy" title="Carte Windy" loading="lazy"></iframe>
     </section>
+    </div>
 
     <!-- DROITE -->
     <div style="display:flex;flex-direction:column;gap:16px">
@@ -405,9 +431,67 @@ function draw(id,labels,datasets,unit){
               y:{beginAtZero:true,ticks:{font:{size:10}},grid:{color:"#EEF1F6"},title:{display:true,text:unit,font:{size:10}}}}}});
 }
 
-document.getElementById("refresh").onclick=e=>{e.preventDefault(); load(); document.getElementById("windy").src=windyUrl();};
+// ---------------- Foudre temps réel (état publié par l'alerte orage, branche « statut ») ----------------
+const STATUS_URL = "https://raw.githubusercontent.com/ALTERPRO12/eolmed-meteo/statut/orage.json";
+const RING_COL = {90:"#1B3A8C", 30:"#E07B00", 15:"#D4321A"};
+let ltgMap = null, ltgLayer = null;
+function initLtgMap(){
+  if(ltgMap || typeof L === "undefined") return;
+  ltgMap = L.map("ltgMap", {scrollWheelZoom:false}).setView([LAT, LON], 8);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {maxZoom:12, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · foudre EUMETSAT MTG'}).addTo(ltgMap);
+  [90,30,15].forEach(r => {
+    L.circle([LAT, LON], {radius:r*1000, color:RING_COL[r], weight:r===15?2.5:1.8,
+      fill:r===15, fillOpacity:0.06, dashArray:r===90?"6 6":null, interactive:false}).addTo(ltgMap);
+    L.marker([LAT + r/111.2, LON], {interactive:false, icon:L.divIcon({className:"",
+      html:'<span style="background:#fff;color:'+RING_COL[r]+';font:700 11px sans-serif;padding:1px 4px;border-radius:3px;white-space:nowrap">'+r+' km</span>',
+      iconSize:null, iconAnchor:[16,8]})}).addTo(ltgMap);
+  });
+  L.circleMarker([LAT, LON], {radius:7, color:"#fff", weight:2, fillColor:"#1B3A8C", fillOpacity:1}).addTo(ltgMap)
+    .bindTooltip("<b>EolMed</b><br>parc éolien flottant", {permanent:true, direction:"right", offset:[8,0]});
+  ltgLayer = L.layerGroup().addTo(ltgMap);
+  ltgMap.fitBounds(L.latLng(LAT, LON).toBounds(2*95*1000));
+}
+const esc = t => String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hm = iso => new Date(iso).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
+async function loadLtg(){
+  initLtgMap();
+  const box = document.getElementById("ltgStatus"), bar = document.getElementById("alertBar");
+  let st;
+  try { const r = await fetch(STATUS_URL + "?t=" + Date.now(), {cache:"no-store"}); if(!r.ok) throw 0; st = await r.json(); }
+  catch(e){ box.textContent = "Surveillance foudre : en attente des premières données satellite."; bar.style.display="none"; return; }
+  const now = Date.now(), ref = st.data_end ? new Date(st.data_end).getTime() : now;
+  if(ltgLayer){ ltgLayer.clearLayers();
+    (st.flashes||[]).forEach(([t,la,lo,d]) => { const age=(ref-new Date(t).getTime())/60000;
+      const col = age<10?"#D4321A":age<30?"#E07B00":"#8A93A6";
+      L.circleMarker([la,lo],{radius:age<10?6:4.5,color:"#fff",weight:1,fillColor:col,fillOpacity:.95})
+        .bindTooltip("éclair " + hm(t) + " · " + Number(d).toFixed(0) + " km du parc").addTo(ltgLayer); }); }
+  const old = (now - new Date(st.updated).getTime())/60000;
+  const n = (st.flashes||[]).length, near = n ? Math.min(...st.flashes.map(f=>f[3])) : null;
+  let txt;
+  if(st.stale || old > 60) txt = "⚠ <b>Surveillance interrompue</b> — données satellite indisponibles ou en retard. Pas d'alerte automatique.";
+  else if(st.ring_km) txt = "⚡ <b>Lightning Proximity Alert — " + st.ring_km + " km perimeter</b> · éclair le plus proche à " + near.toFixed(0) + " km";
+  else txt = "✅ <b>All clear</b> — aucun éclair à moins de 90 km depuis " + st.hold_min + " min";
+  box.innerHTML = txt + (st.data_end ? " · données satellite jusqu'à " + hm(st.data_end) : "") + " · vérifié à " + hm(st.updated) + " · " + n + " éclair(s) &lt; 90 km sur 60 min";
+  // bandeau en haut de page (foudre puis vigilance orange/rouge)
+  const msgs = [];
+  if(!st.stale && old <= 60 && st.ring_km){
+    msgs.push({c:RING_COL[st.ring_km], t:"⚡ Lightning Proximity Alert — " + st.ring_km + " km perimeter",
+      s:(st.ring_km===15 ? "Stop exposed work (at height, nacelle, deck) and take shelter as per site procedure. " : "") +
+        "Nearest lightning " + near.toFixed(0) + " km · since " + (st.since ? hm(st.since) : "—")});
+  }
+  (st.vigilance||[]).forEach(v => msgs.push({c:v.color==="RED"?"#B00020":"#E07B00",
+      t:"⚠ Météo-France " + esc(v.color) + " warning — " + esc(v.phenomenon), s:"Aude · " + esc(v.date)}));
+  if(msgs.length){ bar.style.display="block"; bar.style.background = msgs[0].c;
+    bar.innerHTML = msgs.map(m => m.t + "<small>" + m.s + "</small>").join("");
+  } else bar.style.display="none";
+}
+
+document.getElementById("refresh").onclick=e=>{e.preventDefault(); load(); loadLtg(); document.getElementById("windy").src=windyUrl();};
 load();
+loadLtg();
 setInterval(load, 30*60*1000);
+setInterval(loadLtg, 2*60*1000);
 </script>
 </body>
 </html>

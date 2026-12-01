@@ -440,6 +440,28 @@ def simulate():
 
 # =============================================================================
 
+def write_status(state, now, path):
+    """Fichier d'état public lu par la page web / app Eolmet (carte foudre + bandeau d'alerte)."""
+    data_end = state.get("data_end")
+    ref = parse_iso(data_end) if data_end else now
+    recent = [x for x in state.get("flashes", []) if parse_iso(x[0]) >= ref - timedelta(minutes=60)]
+    st = {
+        "updated": iso(now),
+        "site": {"lat": CFG["lat"], "lon": CFG["lon"]},
+        "rings_km": [int(r) for r in CFG["rings_km"]],
+        "hold_min": CFG["hold_min"],
+        "level": state.get("level", "CALME"),
+        "ring_km": ring_of(state.get("level", "CALME")),
+        "since": state.get("since"),
+        "data_end": data_end,
+        "stale": bool(state.get("stale", True)),
+        "flashes": recent,                                   # [heure UTC, lat, lon, distance km], 60 dernières min, < 90 km
+        "vigilance": [{"date": k.split("|")[0], "phenomenon": VIG_PHEN[k.split("|")[1]], "color": VIG_COL[v]}
+                      for k, v in sorted(state.get("vig_active", {}).items())],
+    }
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, separators=(",", ":"))
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="n'envoie pas de mail")
@@ -468,6 +490,8 @@ def main():
         else:
             send(subj, text, html)
     save_state(state)
+    if os.environ.get("ORAGE_STATUS_OUT"):
+        write_status(state, now, os.environ["ORAGE_STATUS_OUT"])
 
 if __name__ == "__main__":
     main()
