@@ -1,0 +1,27 @@
+EolMed – Alertes météo : vigilance Météo-France active et nouvelle carte du site
+
+Bonjour à toutes et à tous,
+
+Suite au mail de 15:54, deux nouveautés sont en service depuis cet après-midi.
+
+1. Vigilance Météo-France active
+Vous recevez désormais un mail dès que Météo-France place l'Aude en vigilance orange ou rouge (vent violent, orages, vagues-submersion, pluie-inondation), puis un mail à la fin de la vigilance. Aucune vigilance orange ou rouge n'est en cours à cette heure.
+
+2. Une seule carte du site sur la page web et l'app Eolmet
+https://alterpro12.github.io/eolmed-meteo/
+- Bouton « ⚡ Foudre & alertes » (affiché par défaut) : le parc, les cercles de 15, 30 et 90 km, les éclairs de la dernière heure et l'état en cours (ALL CLEAR ou ALERTE). Le bouton ▶ rejoue la dernière heure pour voir si un orage approche ou s'éloigne.
+- Boutons Vent, Rafales, Vagues, Houle, Pluie, Orages… : prévisions animées sur la même carte.
+- En cas d'alerte, un bandeau s'affiche aussi en haut de la page.
+
+Rappel des alertes foudre (en anglais, au format StormGeo) :
+- 90 km : information ;
+- 30 km : préparer le repli ;
+- 15 km : arrêt des travaux exposés et mise à l'abri selon la procédure du site ;
+- « All Clear » après 30 minutes sans éclair.
+
+Ces alertes sont une aide à la décision : le go / no-go final appartient au coordinateur marine.
+
+Pensez à ajouter eolmet@alterproject.fr à vos contacts pour que les alertes n'arrivent pas dans les indésirables.
+
+Bien cordialement,
+Nicolas Dalmon
