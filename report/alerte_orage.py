@@ -14,9 +14,8 @@ Principe (format des messages StormGeo, en anglais) : cercles autour du site (43
 Un mail part à chaque changement de niveau, et si la surveillance est interrompue
 (données satellite trop anciennes) puis rétablie.
 
-AIDE À LA DÉCISION uniquement : détection satellite (précision de quelques km, retard de
-mise à disposition de plusieurs minutes), sans garantie de service. Ne remplace pas un
-service de détection foudre certifié. Décision finale : coordinateur marine.
+AIDE À LA DÉCISION : détection satellite (précision de quelques km, retard de mise à
+disposition de plusieurs minutes). Décision finale : coordinateur marine.
 
 Exécution : GitHub Actions (.github/workflows/alerte-orage.yml), déclenché toutes les 5 min
 par cron-job.org. L'état (niveau en cours, éclairs récents) est conservé dans etat_orage.json
@@ -381,7 +380,7 @@ def compose(event, old, state, now):
               "Satellite data up to %s UTC (delay %s min)" % (s["data_end"].strftime("%H:%M"), s["age"] if s["age"] is not None else "?"),
               "Live map: %s" % CFG["web"]]
     foot = ("Decision support only — EUMETSAT MTG Lightning Imager satellite detection (accuracy a few km, data delayed by several "
-            "minutes), no service guarantee; not a substitute for a certified lightning detection service. Final decision: marine "
+            "minutes). Final decision: marine "
             "coordinator. Perimeters %s km, all clear after %d min without lightning. Site %.3f°N %.3f°E."
             % (" / ".join(str(r) for r in rings), H, CFG["lat"], CFG["lon"]))
     html = ("<html><body style='font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#1E2433'>"
