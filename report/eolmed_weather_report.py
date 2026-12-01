@@ -1421,7 +1421,15 @@ def send_text_message(path):
     with open(path, encoding="utf-8") as f:
         lines = f.read().split("\n")
     subject, body = lines[0].strip(), "\n".join(lines[1:]).lstrip("\n")
-    msg = MIMEText(body, "plain", "utf-8")
+    # même structure que le mail du rapport (texte + HTML) : mieux accepté par les filtres anti-spam
+    import html as _html, re as _re
+    esc = _html.escape(body)
+    esc = _re.sub(r"(https?://[^\s<]+)", r"<a href='\1'>\1</a>", esc)
+    html_body = ("<html><body style='font-family:Helvetica,Arial,sans-serif;font-size:14px;color:#1E2433;line-height:1.5'>"
+                 + esc.replace("\n", "<br>") + "</body></html>")
+    msg = MIMEMultipart("alternative")
+    msg.attach(MIMEText(body, "plain", "utf-8"))
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
     msg["From"] = CONFIG["email_from"]
     msg["To"] = ", ".join(CONFIG["email_to"])
     msg["Subject"] = subject
