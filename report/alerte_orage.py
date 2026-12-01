@@ -327,6 +327,8 @@ def check_vigilance(state, now):
         print("  ⚠ vigilance Météo-France indisponible : %s" % e)
         return []
     state["vig_checked"] = iso(now)
+    print("  vigilance Météo-France lue : %d phénomène(s) pour l'Aude (J et J+1), couleur max %s"
+          % (len(vig), max(vig.values()) if vig else "—"))
     today = now.astimezone(PARIS).date()
     cur = {}
     for (ech, pid), col in vig.items():
