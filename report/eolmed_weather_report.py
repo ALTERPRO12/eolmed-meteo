@@ -686,8 +686,8 @@ def build_charts(rows, width_cm, height_cm, short_until):
     zL, zH = CONFIG["h_low"], CONFIG["h_high"]
     dts = [r["dt"] for r in rows]
     nan = float("nan")
-    # heures de travail uniquement : la nuit n'est pas tracée (courbes interrompues, fond grisé)
-    num = lambda k: [fnum(r[k]) if (r["work"] and fnum(r[k]) is not None) else nan for r in rows]
+    # courbes continues (nuit comprise) ; la nuit est grisée en fond
+    num = lambda k: [fnum(r[k]) if fnum(r[k]) is not None else nan for r in rows]
     hs, hmax, moss = num("hs"), num("hmax"), num("moss_lim")
     wsL, wgL, wsH = num("wsL"), num("wgL"), num("wsH")
 
@@ -739,7 +739,7 @@ def build_charts(rows, width_cm, height_cm, short_until):
     top1 = max([x for x in hmax if x == x] or [1]) * 1.1
     ax1.set_ylim(0, min(max(L["hs"] * 1.4, top1), 5.0))
     ax1.legend(loc="lower right", bbox_to_anchor=(1.0, 1.0), fontsize=6.3, frameon=False, ncol=3, borderaxespad=0.1)
-    ax1.set_title("Significant wave height — working hours %s only (grey = night, not plotted)" % work_label(),
+    ax1.set_title("Significant wave height (grey = outside working hours %s)" % work_label(),
                   loc="left", fontsize=8, fontweight="bold", color=EM_TEXT, pad=2)
     if short_until is not None:
         ax1.text(short_until, ax1.get_ylim()[1], " ECMWF → ", fontsize=6, color=EM_MUTED, va="top", ha="left")
