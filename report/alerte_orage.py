@@ -5,10 +5,12 @@ EolMed — Alerte orage en temps réel (prototype, 01/12/2026)
 Source : satellite EUMETSAT MTG-I1, Lightning Imager (LI), produit L2 « Lightning Flashes »
 (collection EO:EUM:DAT:0691 du Data Store EUMETSAT, gratuit avec un compte EUMETSAT).
 
-Principe : cercles autour du site EolMed (43.023°N / 3.320°E)
-  - PRÉ-ALERTE : éclair à moins de 30 km
-  - ALERTE     : éclair à moins de 15 km
-  - FIN        : aucun éclair dans le cercle pendant 30 min (compté en temps observé)
+Principe (format des messages StormGeo, en anglais) : cercles autour du site (43.023°N / 3.320°E)
+  - Lightning Proximity Alert « 90 km perimeter » : éclair à moins de 90 km (information)
+  - Lightning Proximity Alert « 30 km perimeter » : éclair à moins de 30 km (préparer le repli)
+  - Lightning Proximity Alert « 15 km perimeter » : éclair à moins de 15 km (arrêt des travaux exposés)
+  - Lightning Proximity All Clear : aucun éclair dans le cercle pendant 30 min (temps observé)
+  Cercles réglables par ORAGE_RINGS_KM (défaut « 90,30,15 »).
 Un mail part à chaque changement de niveau, et si la surveillance est interrompue
 (données satellite trop anciennes) puis rétablie.
 
@@ -49,8 +51,8 @@ except Exception:  # pragma: no cover
 
 CFG = {
     "lat": 43.023, "lon": 3.320, "site": "EolMed (Gruissan)",
-    "r_pre_km": float(os.environ.get("ORAGE_R_PRE_KM", "30")),
-    "r_alert_km": float(os.environ.get("ORAGE_R_ALERT_KM", "15")),
+    # Cercles d'alerte, du plus large au plus serré (format StormGeo : « 90 km perimeter alert »)
+    "rings_km": [float(x) for x in os.environ.get("ORAGE_RINGS_KM", "90,30,15").split(",")],
     "hold_min": int(os.environ.get("ORAGE_HOLD_MIN", "30")),       # délai de fin d'alerte
     "stale_min": int(os.environ.get("ORAGE_STALE_MIN", "45")),     # au-delà : surveillance interrompue
     "lookback_min": 60,                                            # fenêtre de recherche des produits
@@ -65,7 +67,7 @@ CFG = {
     "web": "https://alterpro12.github.io/eolmed-meteo/",
 }
 
-LEVELS = ["CALME", "PRE-ALERTE", "ALERTE"]
+LEVELS = ["CALME"] + ["R%d" % int(r) for r in CFG["rings_km"]]   # CALME, R90, R30, R15
 VIG_PHEN = {"1": "Vent violent", "2": "Pluie-inondation", "3": "Orages", "9": "Vagues-submersion"}
 VIG_COL = {3: "ORANGE", 4: "ROUGE"}
 LI_EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -157,11 +159,11 @@ def fetch_new_flashes(state, now):
             if raw[:2] == b"PK":   # archive zip (selon la version du Data Store)
                 with zipfile.ZipFile(io.BytesIO(raw)) as z:
                     raw = z.read([m for m in z.namelist() if m.endswith(".nc")][0])
-            got = parse_lfl_netcdf(raw, CFG["lat"], CFG["lon"], CFG["r_pre_km"])
+            got = parse_lfl_netcdf(raw, CFG["lat"], CFG["lon"], max(CFG["rings_km"]))
             flashes += got
             n += len(got)
         seen[pid] = iso(end)
-        print("  produit %s (fin %s) : %d éclair(s) < %d km" % (pid[-40:], hl(end), n, CFG["r_pre_km"]))
+        print("  produit %s (fin %s) : %d éclair(s) < %d km" % (pid[-40:], hl(end), n, max(CFG["rings_km"])))
     return flashes, newest
 
 # =============================================================================
@@ -208,8 +210,10 @@ def update(state, new_flashes, newest, now):
     ref = data_end or now
     recent = [x for x in fl if parse_iso(x[0]) >= ref - timedelta(minutes=CFG["hold_min"])]
     dmin = min([x[3] for x in recent], default=None)
-    level = ("ALERTE" if dmin is not None and dmin <= CFG["r_alert_km"]
-             else "PRE-ALERTE" if dmin is not None and dmin <= CFG["r_pre_km"] else "CALME")
+    level = "CALME"
+    for r in CFG["rings_km"]:                       # du plus large au plus serré
+        if dmin is not None and dmin <= r:
+            level = "R%d" % int(r)
     old = state.get("level", "CALME")
     if level != old and (state.get("initialised") or level != "CALME"):
         events.append((level, old))
@@ -223,7 +227,7 @@ def summary(state, now):
     fl = state.get("flashes", [])
     data_end = parse_iso(state["data_end"]) if state.get("data_end") else now
     win = [x for x in fl if parse_iso(x[0]) >= data_end - timedelta(minutes=CFG["hold_min"])]
-    s = {"n30": len(win), "n_alert": sum(1 for x in win if x[3] <= CFG["r_alert_km"]),
+    s = {"n30": len(win), "per_ring": [(int(r), sum(1 for x in win if x[3] <= r)) for r in CFG["rings_km"]],
          "data_end": data_end, "age": state.get("age_min")}
     if win:
         near = min(win, key=lambda x: x[3])
@@ -329,61 +333,60 @@ def compose_vigilance(data, now):
 # Mails
 # =============================================================================
 
-COLORS = {"ALERTE": ("#D4321A", "#FFFFFF"), "PRE-ALERTE": ("#E07B00", "#FFFFFF"), "CALME": ("#2E9E50", "#FFFFFF"),
-          "PANNE": ("#5B6478", "#FFFFFF"), "RETABLI": ("#1B3A8C", "#FFFFFF")}
+RING_COL = ["#1B3A8C", "#E07B00", "#D4321A"]      # 90 km, 30 km, 15 km
+
+def ring_of(level):
+    return int(level[1:]) if level.startswith("R") else None
 
 def compose(event, old, state, now):
+    """Message au format StormGeo (anglais) : Lightning Proximity Alert / All Clear, périmètre en km."""
     s = summary(state, now)
-    R1, R2, H = int(CFG["r_alert_km"]), int(CFG["r_pre_km"]), CFG["hold_min"]
-    near = ("%.0f km au %s du site (%s)" % (s["near_d"], s["near_dir"], hl(s["near_t"]))) if s.get("near_d") is not None else "—"
-    if event == "ALERTE":
-        subj = "⚡ ALERTE ORAGE EolMed — éclair à %.0f km (%s)" % (s["near_d"], hl(s["near_t"]))
-        head = "ALERTE — éclair à moins de %d km du site" % R1
-        action = ("Arrêt des travaux exposés (hauteur, nacelle, pont) et mise à l'abri selon la procédure du site. "
-                  "Fin d'alerte après %d min sans éclair à moins de %d km." % (H, R1))
-    elif event == "PRE-ALERTE" and old == "ALERTE":
-        subj = "EolMed — fin d'alerte orage, pré-alerte maintenue"
-        head = "Fin d'alerte — plus d'éclair à moins de %d km depuis %d min, mais encore à moins de %d km" % (R1, H, R2)
-        action = "Reprise possible selon décision du coordinateur marine. Activité orageuse encore proche : rester prêt au repli."
-    elif event == "PRE-ALERTE":
-        subj = "⚡ Pré-alerte orage EolMed — éclair à %.0f km (%s)" % (s["near_d"], hl(s["near_t"]))
-        head = "PRÉ-ALERTE — éclair à moins de %d km du site" % R2
-        action = "Préparer le repli et surveiller. L'alerte sera donnée si un éclair est détecté à moins de %d km." % R1
-    elif event == "CALME":
-        subj = "EolMed — fin d'alerte orage"
-        head = "Fin d'alerte — aucun éclair à moins de %d km depuis %d min" % (R2, H)
-        action = "Reprise possible selon décision du coordinateur marine."
-    elif event == "PANNE":
-        subj = "⚠ EolMed — surveillance foudre interrompue"
-        head = "Surveillance interrompue — données satellite indisponibles ou en retard (%s min)" % (s["age"] if s["age"] is not None else "?")
-        action = "Pas d'alerte automatique tant que ce n'est pas rétabli : surveiller le ciel et la carte orages de la page EolMed."
-    else:  # RETABLI
-        subj = "EolMed — surveillance foudre rétablie"
-        head = "Surveillance rétablie — niveau actuel : %s" % state.get("level", "CALME")
-        action = "Les alertes automatiques reprennent."
-    lines = [
-        ("Niveau", head),
-        ("Éclair le plus proche (%d dernières min)" % H, near),
-        ("Éclairs < %d km / < %d km (%d min)" % (R2, R1, H), "%d / %d" % (s["n30"], s["n_alert"])),
-        ("Évolution", s.get("trend", "—")),
-        ("Données satellite jusqu'à", "%s (retard %s min)" % (hl(s["data_end"]), s["age"] if s["age"] is not None else "?")),
-        ("Conduite à tenir", action),
-    ]
-    bg, fg = COLORS.get(event, COLORS["RETABLI"])
-    rows = "".join("<tr><td style='padding:5px 10px;color:#6B7385;vertical-align:top'>%s</td>"
-                   "<td style='padding:5px 10px;font-weight:%s'>%s</td></tr>" % (a, "bold" if i in (0, 5) else "normal", b)
-                   for i, (a, b) in enumerate(lines))
-    foot = ("Aide à la décision — détection satellite EUMETSAT MTG Lightning Imager (précision de quelques km, données "
-            "disponibles avec plusieurs minutes de retard), sans garantie de service ; ne remplace pas un service de détection "
-            "foudre certifié. Décision finale : coordinateur marine. Cercles : pré-alerte %d km, alerte %d km, fin après %d min "
-            "sans éclair. Site %.3f°N %.3f°E." % (R2, R1, H, CFG["lat"], CFG["lon"]))
+    H = CFG["hold_min"]
+    rings = [int(r) for r in CFG["rings_km"]]
+    issue = now.astimezone(timezone.utc).strftime("%a %d/%m/%y %H:%M UTC")
+    new_r, old_r = ring_of(event) if event not in ("PANNE", "RETABLI") else None, ring_of(old) if old else None
+    if event in ("PANNE", "RETABLI"):
+        if event == "PANNE":
+            subj = "EolMed has issued a Lightning Monitoring Outage notice for EolMed site - offshore"
+            head = "Satellite lightning data unavailable or delayed (%s min). No automatic alert until restored." % (s["age"] if s["age"] is not None else "?")
+            col = "#5B6478"
+        else:
+            subj = "EolMed has issued a Lightning Monitoring Restored notice for EolMed site - offshore"
+            head = "Monitoring restored. Current status: %s." % (("%d km perimeter alert" % ring_of(state["level"])) if ring_of(state.get("level", "CALME")) else "all clear")
+            col = "#1B3A8C"
+        lines = [head]
+    elif new_r is not None and (old_r is None or new_r < old_r):      # escalade
+        head = "%d km perimeter alert" % new_r
+        subj = "⚡ EolMed has issued a Lightning Proximity Alert for EolMed site - offshore — %s" % head
+        col = RING_COL[min(rings.index(new_r), len(RING_COL) - 1)]
+        lines = [head,
+                 "Nearest lightning: %.0f km %s of site at %s UTC" % (s["near_d"], s["near_dir"], s["near_t"].strftime("%H:%M")),
+                 "Trend: %s" % {"se rapproche": "approaching", "s'éloigne": "moving away", "stationnaire": "stationary"}.get(s.get("trend"), "—")]
+        if new_r == min(rings):
+            lines.append("Stop exposed work (at height, nacelle, deck) and take shelter as per site procedure.")
+    else:                                                             # désescalade
+        cleared = old_r if new_r is not None else max(rings)     # fin totale = « 90 km perimeter » comme StormGeo
+        head = "%d km perimeter alert" % cleared
+        subj = "EolMed has issued a Lightning Proximity All Clear for EolMed site - offshore — %s" % head
+        col = "#2E9E50"
+        lines = [head, "No lightning within %d km for %d min." % (cleared, H)]
+        if new_r is not None:
+            lines.append("Lightning still detected within %d km: %d km perimeter alert remains active." % (new_r, new_r))
+    lines += ["", "End of message", "", "Issue time: %s" % issue]
+    detail = ["Lightning in last %d min: %s" % (H, " · ".join("%d within %d km" % (n, r) for r, n in s["per_ring"])),
+              "Satellite data up to %s UTC (delay %s min)" % (s["data_end"].strftime("%H:%M"), s["age"] if s["age"] is not None else "?"),
+              "Live map: %s" % CFG["web"]]
+    foot = ("Decision support only — EUMETSAT MTG Lightning Imager satellite detection (accuracy a few km, data delayed by several "
+            "minutes), no service guarantee; not a substitute for a certified lightning detection service. Final decision: marine "
+            "coordinator. Perimeters %s km, all clear after %d min without lightning. Site %.3f°N %.3f°E."
+            % (" / ".join(str(r) for r in rings), H, CFG["lat"], CFG["lon"]))
     html = ("<html><body style='font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#1E2433'>"
-            "<div style='background:%s;color:%s;padding:10px 12px;font-size:16px;font-weight:bold'>%s</div>"
-            "<table style='border-collapse:collapse;margin:8px 0;font-size:13px'>%s</table>"
-            "<p>Carte orages en direct : <a href='%s'>%s</a></p>"
-            "<p style='color:#6B7385;font-size:11px'>%s<br/>Envoyé à %s (heure de Paris) · EolMed alerte orage (automatique)</p>"
-            "</body></html>") % (bg, fg, subj, rows, CFG["web"], CFG["web"], foot, now.astimezone(PARIS).strftime("%d/%m/%Y %H:%M"))
-    text = subj + "\n\n" + "\n".join("%s : %s" % x for x in lines) + "\n\nCarte : %s\n\n%s\n" % (CFG["web"], foot)
+            "<div style='background:%s;color:#fff;padding:10px 12px;font-size:15px;font-weight:bold'>%s</div>"
+            "<p style='font-size:14px'>%s</p><p style='color:#6B7385;font-size:12px'>%s</p>"
+            "<p style='color:#6B7385;font-size:11px'>%s<br/>EolMed MetOcean — automated lightning alert</p></body></html>") % (
+        col, subj, "<br/>".join(("<b>%s</b>" % x) if i == 0 else x for i, x in enumerate(lines)),
+        "<br/>".join(detail), foot)
+    text = subj + "\n\n" + "\n".join(lines) + "\n\n" + "\n".join(detail) + "\n\n" + foot + "\n"
     return subj, text, html
 
 def send(subj, text, html):
@@ -453,7 +456,7 @@ def main():
     events += check_vigilance(state, now)
     print("  niveau : %s · données jusqu'à %s · retard %s min · %d éclair(s) < %d km en mémoire"
           % (state["level"], hl(parse_iso(state["data_end"])) if state.get("data_end") else "—",
-             state.get("age_min"), len(state["flashes"]), CFG["r_pre_km"]))
+             state.get("age_min"), len(state["flashes"]), max(CFG["rings_km"])))
     for ev, old in events:
         subj, text, html = compose_vigilance(old, now) if ev == "VIG" else compose(ev, old, state, now)
         if args.dry_run:
