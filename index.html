@@ -132,7 +132,7 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
         <span><i style="background:#FFE14D;box-shadow:0 0 6px #FFE14D"></i>éclair &lt; 10 min</span>
         <span><i style="background:#FF8A1F"></i>10–30 min</span>
         <span><i style="background:#C9CFDB"></i>30–60 min</span>
-        <span>radar de pluie en direct (RainViewer) · ▶ rejoue la dernière heure (radar + éclairs) · couches au choix en haut à droite : fond satellite ou sombre, nuages en direct, activité orageuse EUMETSAT</span>
+        <span>▶ rejoue la dernière heure d'éclairs · couches au choix en haut à droite : fond satellite ou sombre, nuages en direct, activité orageuse EUMETSAT</span>
         <span>cercles : <b style="color:#D4321A">15 km</b> arrêt des travaux exposés · <b style="color:#E07B00">30 km</b> préparer le repli · <b style="color:#1B3A8C">90 km</b> information</span>
       </div>
       <div class="ltgLeg">Aide à la décision — détection satellite (précision de quelques km, données avec plusieurs minutes de retard).</div>
@@ -459,38 +459,25 @@ function draw(id,labels,datasets,unit){
 // ---------------- Foudre temps réel (état publié par l'alerte orage, branche « statut ») ----------------
 const STATUS_URL = "https://raw.githubusercontent.com/ALTERPRO12/eolmed-meteo/statut/orage.json";
 const RING_COL = {90:"#4FC3F7", 30:"#FF9F1C", 15:"#FF3B30"};
-let ltgMap = null, ltgLayer = null, radarGroup = null, lastSt = null;
-// ---- radar RainViewer + rejeu ----
-let radarFrames = [], radarLayers = {}, frameIdx = -1, playTimer = null;
-async function loadRadar(){
-  try{
-    const j = await (await fetch("https://api.rainviewer.com/public/weather-maps.json", {cache:"no-store"})).json();
-    const host = j.host, past = (j.radar && j.radar.past) || [];
-    radarFrames = past.slice(-7).map(f => ({t:f.time*1000, url:host + f.path + "/256/{z}/{x}/{y}/2/1_1.png"}));
-  }catch(e){ radarFrames = []; }
-  document.getElementById("ltgTime").style.display = radarFrames.length ? "flex" : "none";
+let ltgMap = null, ltgLayer = null, lastSt = null;
+// ---- rejeu de la dernière heure ----
+let radarFrames = [], frameIdx = -1, playTimer = null;
+// rejeu : pas de 10 min sur la dernière heure, éclairs uniquement (pas de radar tiers)
+function loadRadar(){
+  const ref = lastSt && lastSt.data_end ? new Date(lastSt.data_end).getTime() : Date.now();
+  radarFrames = []; for(let k=6;k>=0;k--) radarFrames.push({t: ref - k*10*60000});
   const sl = document.getElementById("ltgSlider");
-  sl.max = Math.max(0, radarFrames.length - 1); sl.value = sl.max;
+  sl.max = radarFrames.length - 1; sl.value = sl.max;
+  document.getElementById("ltgTime").style.display = "flex";
   showFrame(radarFrames.length - 1, true);
 }
-function radarLayer(i){
-  const f = radarFrames[i]; if(!f) return null;
-  if(!radarLayers[f.url]) radarLayers[f.url] = L.tileLayer(f.url, {opacity:0, maxNativeZoom:7, maxZoom:13, zIndex:300,
-    attribution:'radar <a href="https://www.rainviewer.com">RainViewer</a>'});
-  return radarLayers[f.url];
-}
 function showFrame(i, live){
-  if(!ltgMap) return;
+  if(!ltgMap || !radarFrames[i]) return;
   frameIdx = i;
-  Object.values(radarLayers).forEach(l => l.setOpacity(0));
-  const lay = radarLayer(i);
-  if(lay && radarGroup){ if(!radarGroup.hasLayer(lay)) radarGroup.addLayer(lay); lay.setOpacity(.65);
-    const nx = radarLayer(i + 1); if(nx && !radarGroup.hasLayer(nx)) radarGroup.addLayer(nx); }   // préchargement
   const isLive = live || i >= radarFrames.length - 1;
-  const t = isLive ? null : radarFrames[i].t;
-  document.getElementById("ltgT").textContent = radarFrames[i] ? (isLive ? "maintenant · radar " : "") + hm(new Date(radarFrames[i].t).toISOString()) : "—";
+  document.getElementById("ltgT").textContent = (isLive ? "maintenant · " : "") + hm(new Date(radarFrames[i].t).toISOString());
   document.getElementById("ltgLive").style.visibility = isLive ? "visible" : "hidden";
-  drawFlashes(t);
+  drawFlashes(isLive ? null : radarFrames[i].t);
 }
 function play(){
   const b = document.getElementById("ltgPlay");
@@ -529,10 +516,9 @@ function initLtgMap(){
     {layers:layer, format:"image/png", transparent:true, opacity:op, version:"1.3.0", attribution:"© EUMETSAT"});
   const clouds = wms("mtg_fd:rgb_geocolour", .55);
   const storms = wms("mtg_fd:li_afa", .85);
-  radarGroup = L.layerGroup();
-  sat.addTo(ltgMap); radarGroup.addTo(ltgMap); labels.addTo(ltgMap);   // couche EUMETSAT « activité orageuse » au choix (faux signaux possibles)
+  sat.addTo(ltgMap); labels.addTo(ltgMap);   // couche EUMETSAT « activité orageuse » au choix (faux signaux possibles)
   L.control.layers({"Satellite":sat, "Sombre":dark},
-    {"Radar pluie (RainViewer)":radarGroup, "Noms des villes":labels, "Nuages en direct (MTG)":clouds, "Activité orageuse (EUMETSAT)":storms},
+    {"Noms des villes":labels, "Nuages en direct (MTG)":clouds, "Activité orageuse (EUMETSAT)":storms},
     {position:"topright", collapsed:true}).addTo(ltgMap);
   // cercles + étiquettes
   [90,30,15].forEach(r => {
