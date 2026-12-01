@@ -463,7 +463,7 @@ function initLtgMap(){
     {layers:layer, format:"image/png", transparent:true, opacity:op, version:"1.3.0", attribution:"© EUMETSAT"});
   const clouds = wms("mtg_fd:rgb_geocolour", .55);
   const storms = wms("mtg_fd:li_afa", .85);
-  sat.addTo(ltgMap); labels.addTo(ltgMap); storms.addTo(ltgMap);
+  sat.addTo(ltgMap); labels.addTo(ltgMap);   // couche EUMETSAT « activité orageuse » au choix (faux signaux possibles)
   L.control.layers({"Satellite":sat, "Sombre":dark},
     {"Noms des villes":labels, "Nuages en direct (MTG)":clouds, "Activité orageuse (EUMETSAT)":storms},
     {position:"topright", collapsed:true}).addTo(ltgMap);
