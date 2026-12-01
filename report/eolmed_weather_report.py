@@ -684,10 +684,24 @@ def daily_summary(rows, lat, lon, max_days=10):
 def build_charts(rows, width_cm, height_cm, short_until):
     L = CONFIG["limits"]
     zL, zH = CONFIG["h_low"], CONFIG["h_high"]
-    dts = [r["dt"] for r in rows]
+    # Journées de travail 06:00 -> 18:00 (18:00 inclus), mises côte à côte ; la nuit n'apparaît pas.
+    # Chaque jour occupe une case de 12 h ; la courbe est coupée entre deux jours (point NaN).
+    ws, we = CONFIG["work_start"], CONFIG["work_end"]
+    span = we - ws
+    day_list = sorted({r["dt"].date() for r in rows if ws <= r["dt"].hour <= we})
+    day_idx = {d: i for i, d in enumerate(day_list)}
     nan = float("nan")
-    # courbes continues (nuit comprise) ; la nuit est grisée en fond
-    num = lambda k: [fnum(r[k]) if fnum(r[k]) is not None else nan for r in rows]
+    sel, xs = [], []
+    for r in rows:
+        h = r["dt"].hour
+        if not (ws <= h <= we) or r["dt"].date() not in day_idx:
+            continue
+        if sel and r["dt"].date() != sel[-1]["dt"].date():
+            sel.append(None); xs.append(nan)          # coupure entre deux journées
+        sel.append(r); xs.append(day_idx[r["dt"].date()] * span + (h - ws))
+    rows_ok = [r for r in sel if r is not None]
+    dts = xs
+    num = lambda k: [nan if r is None else (fnum(r[k]) if fnum(r[k]) is not None else nan) for r in sel]
     hs, hmax, moss = num("hs"), num("hmax"), num("moss_lim")
     wsL, wgL, wsH = num("wsL"), num("wgL"), num("wsH")
 
@@ -696,7 +710,10 @@ def build_charts(rows, width_cm, height_cm, short_until):
                                    figsize=(width_cm / 2.54, height_cm / 2.54), facecolor="white")
     fig.subplots_adjust(hspace=0.30, left=0.055, right=0.945, top=0.94, bottom=0.11)
 
-    d0 = dts[0].date()
+    x_short = None
+    if short_until is not None:
+        past = [x for x, r in zip(xs, sel) if r is not None and r["dt"] <= short_until]
+        x_short = past[-1] if past and past[-1] < max(x for x in xs if x == x) else None
     for ax in (ax1, ax2):
         ax.set_facecolor("white")
         for s_ in ("top", "right"):
@@ -704,20 +721,23 @@ def build_charts(rows, width_cm, height_cm, short_until):
         ax.spines["left"].set_color(EM_LINE); ax.spines["bottom"].set_color(EM_LINE)
         ax.tick_params(colors=EM_MUTED, labelsize=6.3, length=2)
         ax.grid(True, axis="y", color=EM_LINE, linewidth=0.5, alpha=0.7)
-        # hors heures travaillées grisé, séparateurs de jours
-        for k in range(12):
-            d = d0 + timedelta(days=k)
-            day0 = datetime.combine(d, datetime.min.time())
-            ax.axvspan(day0 + timedelta(hours=CONFIG["work_end"]),
-                       day0 + timedelta(days=1, hours=CONFIG["work_start"]), color="#EEF1F6", zorder=0, lw=0)
-            ax.axvline(day0, color="#B9C3D6", lw=0.6, zorder=1)
-        if short_until is not None:
-            ax.axvline(short_until, color=EM_MUTED, lw=0.6, ls=":", zorder=1)
-        # axe des temps : date chaque jour + heures 06/12/18, sur les DEUX graphiques
-        ax.xaxis.set_major_locator(mdates.HourLocator(byhour=[12]))
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%a %d/%m"))
-        ax.xaxis.set_minor_locator(mdates.HourLocator(byhour=[0, 6, 18]))
-        ax.xaxis.set_minor_formatter(mdates.DateFormatter("%Hh"))
+        # une case par journée (fond alterné), séparateurs entre les jours
+        for i in range(len(day_list)):
+            if i % 2:
+                ax.axvspan(i * span, (i + 1) * span, color="#F3F5FA", zorder=0, lw=0)
+            ax.axvline(i * span, color="#B9C3D6", lw=0.6, zorder=1)
+        if x_short is not None:
+            ax.axvline(x_short, color=EM_MUTED, lw=0.6, ls=":", zorder=1)
+        # axe : date au milieu de chaque journée ; 06h / 12h / 18h en repères secondaires
+        ax.set_xticks([i * span + span / 2.0 for i in range(len(day_list))])
+        ax.set_xticklabels([d.strftime("%a %d/%m") for d in day_list])
+        mt, ml = [], []
+        for i in range(len(day_list)):          # repères 09h / 12h / 15h dans chaque journée (06h et 18h = bords de case)
+            for hh in (9, 12, 15):
+                if ws < hh < we:
+                    mt.append(i * span + (hh - ws)); ml.append("%02dh" % hh)
+        ax.set_xticks(mt, minor=True)
+        ax.set_xticklabels(ml, minor=True)
         ax.tick_params(axis="x", which="minor", labelsize=5.2, colors="#98A1B3", length=2, pad=1)
         ax.tick_params(axis="x", which="major", labelsize=6.5, colors=EM_TEXT, length=0, pad=8)
         ax.tick_params(axis="x", labelbottom=True)
@@ -739,11 +759,11 @@ def build_charts(rows, width_cm, height_cm, short_until):
     top1 = max([x for x in hmax if x == x] or [1]) * 1.1
     ax1.set_ylim(0, min(max(L["hs"] * 1.4, top1), 5.0))
     ax1.legend(loc="lower right", bbox_to_anchor=(1.0, 1.0), fontsize=6.3, frameon=False, ncol=3, borderaxespad=0.1)
-    ax1.set_title("Significant wave height (grey = outside working hours %s)" % work_label(),
+    ax1.set_title("Significant wave height — working hours %s (06:00 to 18:00 each day)" % work_label(),
                   loc="left", fontsize=8, fontweight="bold", color=EM_TEXT, pad=2)
-    if short_until is not None:
-        ax1.text(short_until, ax1.get_ylim()[1], " ECMWF → ", fontsize=6, color=EM_MUTED, va="top", ha="left")
-        ax1.text(short_until, ax1.get_ylim()[1], " ← AROME ", fontsize=6, color=EM_MUTED, va="top", ha="right")
+    if x_short is not None:
+        ax1.text(x_short, ax1.get_ylim()[1], " ECMWF → ", fontsize=6, color=EM_MUTED, va="top", ha="left")
+        ax1.text(x_short, ax1.get_ylim()[1], " ← AROME ", fontsize=6, color=EM_MUTED, va="top", ha="right")
 
     # --- Vent
     ax2.fill_between(dts, wsL, color=EM_NAVY, alpha=0.10, lw=0, zorder=2)
@@ -768,7 +788,7 @@ def build_charts(rows, width_cm, height_cm, short_until):
     ax2r.spines["right"].set_color(EM_LINE)
     ax2.legend(loc="lower right", bbox_to_anchor=(1.0, 1.0), fontsize=6.3, frameon=False, ncol=3, borderaxespad=0.1)
     ax2.set_title("Wind", loc="left", fontsize=8, fontweight="bold", color=EM_TEXT, pad=2)
-    ax2.set_xlim(dts[0], dts[-1])
+    ax2.set_xlim(0, len(day_list) * span)
 
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=170, facecolor="white")
