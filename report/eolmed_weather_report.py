@@ -100,6 +100,7 @@ CONFIG = {
 # =============================================================================
 
 import sys, os, math, smtplib, argparse, random, io
+import email.utils as _eu
 from datetime import datetime, timedelta, date
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -1305,6 +1306,8 @@ def send_email(pdf_path, issue_time, ltg_level, days, meta):
     msg["From"] = CONFIG["email_from"]
     msg["To"] = ", ".join(CONFIG["email_to"])
     msg["Subject"] = subject
+    msg["Date"] = _eu.formatdate(localtime=True)
+    msg["Message-ID"] = _eu.make_msgid(domain=CONFIG["email_from"].split("@")[-1])
     alt = MIMEMultipart("alternative")
     alt.attach(MIMEText(text, "plain", "utf-8"))
     alt.attach(MIMEText(html, "html", "utf-8"))
@@ -1423,6 +1426,8 @@ def send_text_message(path):
     msg["To"] = ", ".join(CONFIG["email_to"])
     msg["Subject"] = subject
     msg["Reply-To"] = CONFIG["feedback_to"]
+    msg["Date"] = _eu.formatdate(localtime=True)
+    msg["Message-ID"] = _eu.make_msgid(domain=CONFIG["email_from"].split("@")[-1])
     with smtplib.SMTP(CONFIG["smtp_server"], CONFIG["smtp_port"], timeout=30) as s:
         s.ehlo(); s.starttls(); s.ehlo()
         s.login(CONFIG["email_from"], CONFIG["email_password"])

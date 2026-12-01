@@ -442,6 +442,9 @@ def send(subj, text, html):
     msg = MIMEMultipart("alternative")
     msg["From"], msg["To"], msg["Subject"] = CFG["smtp_user"], ", ".join(CFG["to"]), subj
     msg["X-Priority"] = "1"
+    import email.utils as _eu
+    msg["Date"] = _eu.formatdate(localtime=True)
+    msg["Message-ID"] = _eu.make_msgid(domain=(CFG["smtp_user"].split("@")[-1] or "alterproject.fr"))
     msg.attach(MIMEText(text, "plain", "utf-8"))
     msg.attach(MIMEText(html, "html", "utf-8"))
     with smtplib.SMTP(CFG["smtp_server"], CFG["smtp_port"], timeout=30) as s:
