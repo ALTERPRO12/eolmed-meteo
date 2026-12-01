@@ -1,0 +1,28 @@
+EolMed – Mise en service des alertes foudre et vigilance météo
+
+Bonjour à toutes et à tous,
+
+En complément du rapport météo, les alertes automatiques sont en service à partir d'aujourd'hui, 1er décembre 2026.
+
+1. Alerte foudre en temps réel
+Les éclairs détectés par le satellite européen EUMETSAT MTG sont vérifiés toutes les 10 minutes autour du parc (données disponibles avec 3 à 10 minutes de retard). Trois cercles, comme chez StormGeo :
+- 90 km : information ;
+- 30 km : préparer le repli ;
+- 15 km : arrêt des travaux exposés (hauteur, nacelle, pont) et mise à l'abri selon la procédure du site.
+Vous recevez un mail « Lightning Proximity Alert » (en anglais, au format StormGeo) à chaque cercle franchi, puis un mail « Lightning Proximity All Clear » après 30 minutes sans éclair. Un mail est aussi envoyé si les données satellite sont temporairement indisponibles.
+
+2. Vigilance Météo-France
+Un mail est envoyé dès que Météo-France place l'Aude en vigilance orange ou rouge (vent violent, orages, vagues-submersion, pluie-inondation), puis à la fin de la vigilance.
+
+3. Carte foudre sur la page web et l'app Eolmet
+https://alterpro12.github.io/eolmed-meteo/
+Une nouvelle carte montre le parc, les cercles de 15, 30 et 90 km et les éclairs de la dernière heure, avec un bandeau d'alerte en haut de page quand une alerte est en cours. Elle se met à jour toutes les 2 minutes (bouton « actualiser » pour forcer).
+
+Ces alertes sont une aide à la décision : le go / no-go final appartient au coordinateur marine.
+
+Bienvenue également à Marion Martinetti, qui reçoit désormais le rapport et les alertes.
+
+Vos remarques sont les bienvenues en réponse à ce mail.
+
+Bien cordialement,
+Nicolas Dalmon
