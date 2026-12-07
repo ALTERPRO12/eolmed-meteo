@@ -1,0 +1,37 @@
+EolMed – Service météo Eolmet / Eolmet weather service
+
+(English version below)
+
+Bonjour à toutes et à tous,
+
+À partir de demain, mardi 8 décembre, le service météo Eolmet devient la référence météo du site EolMed.
+
+Ce qu'il propose :
+- un rapport météo par mail, 4 fois par jour, avec le vent, l'état de mer et les heures exploitables ;
+- des alertes foudre et vigilance Météo-France en temps réel, par mail ;
+- une page web et une application téléphone « Eolmet », avec les prévisions et la carte foudre en direct : https://alterpro12.github.io/eolmed-meteo/
+
+Pour installer l'application, ouvrez le lien sur votre téléphone, puis « Ajouter à l'écran d'accueil ».
+
+Si d'autres personnes doivent le recevoir, prévenez-moi directement.
+
+Bien cordialement,
+Nicolas Dalmon
+
+----------------------------------------
+
+Hello all,
+
+From tomorrow, Tuesday 8 December, the Eolmet weather service becomes the weather reference for the EolMed site.
+
+What it offers:
+- a weather report by email, 4 times a day, with wind, sea state and workable hours;
+- real-time lightning alerts and official Météo-France weather warnings by email;
+- a web page and an "Eolmet" phone app, with forecasts and a live lightning map: https://alterpro12.github.io/eolmed-meteo/
+
+To install the app, open the link on your phone, then tap "Add to Home Screen".
+
+If other people should receive it, please let me know directly.
+
+Best regards,
+Nicolas Dalmon
