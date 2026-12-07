@@ -1,0 +1,31 @@
+Autoriser eolmet@alterproject.fr sur la liste MED_France_Service_OperationManagement_Offshore_PortLaNouvelle
+
+Bonjour,
+
+Nos rapports météo EolMed sont refusés par votre liste de diffusion MED_France_Service_OperationManagement_Offshore_PortLaNouvelle@vestas.com, car elle n'accepte que les expéditeurs internes ou autorisés (erreur 550 5.7.133).
+
+Pourriez-vous demander au propriétaire de la liste, ou à votre service informatique, d'ajouter l'adresse suivante aux expéditeurs autorisés (Exchange – Gestion de la remise / Delivery management) :
+
+eolmet@alterproject.fr
+
+C'est la seule adresse qui envoie les rapports météo (4 par jour) et les alertes foudre.
+
+Merci beaucoup,
+
+EOLMET TEAM
+
+---
+
+Hello,
+
+Our EolMed weather reports are being rejected by your distribution list MED_France_Service_OperationManagement_Offshore_PortLaNouvelle@vestas.com, which only accepts internal or allowed senders (error 550 5.7.133).
+
+Could you please ask the list owner or your IT team to add the following address to the allowed senders (Exchange – Delivery management):
+
+eolmet@alterproject.fr
+
+This is the only address sending the weather reports (4 per day) and lightning alerts.
+
+Many thanks,
+
+EOLMET TEAM
