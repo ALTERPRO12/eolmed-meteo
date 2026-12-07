@@ -1,0 +1,21 @@
+Météo EolMed – fin de StormGeo, Eolmet prend le relais dès demain
+
+Bonjour à tous,
+
+Nous avons indiqué à StormGeo que leur service se terminait ce mardi 8 décembre. À partir de demain, c'est Eolmet qui prend le relais pour la météo du site et les alertes.
+
+Ce qui est en place :
+- Rapport météo par mail, 4 fois par jour (05:25, 11:25, 16:25 et 21:25) : vent à 20 m et 120 m, état de mer (Hs, Tp, direction, critère MOSS), heures exploitables de 06:00 à 18:00.
+- Alerte foudre par mail, vérifiée toutes les 10 minutes : alerte à 90, 30 et 15 km du site, puis « All Clear » après 30 minutes sans éclair.
+- Alerte vigilance Météo-France par mail : orange et rouge sur l'Aude (vent, orages, vagues-submersion, pluie).
+- Page web et application téléphone Eolmet, avec la carte foudre en direct : https://alterpro12.github.io/eolmed-meteo/
+
+Vous n'avez rien à faire : les rapports et les alertes arrivent directement dans vos boîtes mail.
+
+Des améliorations du service sont prévues en janvier, notamment des notifications sur téléphone pour les alertes et un deuxième point surveillé au large.
+
+Merci pour vos retours pendant la phase de test, et n'hésitez pas à continuer à m'en faire part.
+
+Bien cordialement,
+
+Nicolas Dalmon
