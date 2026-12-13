@@ -1,3 +1,4 @@
 report/etat_orage.json
 report/output/
 __pycache__/
+report/cache/

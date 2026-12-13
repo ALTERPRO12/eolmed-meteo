@@ -93,6 +93,13 @@ CONFIG = {
     # Vigilance Météo-France (portail API, application « Bulletin Vigilance ») : clé dans EOLMED_MF_API_KEY
     "mf_api_key": _os.environ.get("EOLMED_MF_API_KEY", ""),
     "vigilance_dept": "11",   # Aude
+
+    # Copie de secours des prévisions (si Open-Meteo refuse, ex. quota journalier dépassé) :
+    # réutilisée seulement si elle a moins de cache_max_age_h heures, avec un bandeau d'avertissement.
+    "cache_file": _os.environ.get("EOLMED_CACHE_FILE", _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "cache", "donnees.json")),
+    "cache_max_age_h": 12,
+    # Avis technique (copie de secours utilisée) : gestionnaire de l'outil, jamais la liste de diffusion
+    "admin_to": [x.strip() for x in _os.environ.get("EOLMED_ADMIN_TO", "nicolasdalmon@alterproject.fr").split(",") if x.strip()],
 }
 
 # =============================================================================
@@ -963,6 +970,8 @@ def build_pdf(rows, days, meta, output_path):
                                 ("LEFTPADDING", (0, 0), (-1, -1), 7), ("TOPPADDING", (0, 0), (-1, -1), 1.8),
                                 ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8)]))
         page1 += [tb]
+    if meta.get("stale_from"):
+        page1 += [Spacer(1, 0.05 * cm), P(stale_notice(meta), 6, False, MUTED, TA_RIGHT)]
     page1 += [Spacer(1, 0.18 * cm)]
 
     # ---------- tuiles KPI : prochaines 24 h, heures travaillées ----------
@@ -1265,6 +1274,7 @@ def email_summary(issue_time, ltg_level, days, meta, test):
     test_html = ("<p style='background:#FFE3A8;color:#7A4B00;padding:6px 10px;font-weight:bold;margin:0 0 10px'>"
                  "NEW VERSION v3 — test until %s — please send your comments and remarks to %s</p>"
                  % (test_end_label(), CONFIG["feedback_to"])) if test else ""
+
     ltg_html = ("<p style='margin:0 0 10px'><b>Lightning risk now:</b> %s · next 48 h (working hours): %s · %s</p>"
                 % (ltg_level, meta.get("ltg_next", ("LOW", None))[0], meta.get("vig_txt", "")))
     html = (
@@ -1280,18 +1290,21 @@ def email_summary(issue_time, ltg_level, days, meta, test):
         "<th style='padding:6px 10px;text-align:left'>Comment</th></tr>%s</table>"
         "<p style='color:#6B7385;font-size:11px;margin:8px 0'>%s</p>"
         "<p style='margin:8px 0'>Full 10-day forecast (charts and hourly table) in the attached PDF.</p>"
-        "<p style='color:#6B7385;font-size:11px'>Models: %s · Waves: %s<br/>"
+        "<p style='color:#6B7385;font-size:11px'>Models: %s · Waves: %s%s<br/>"
         "EolMed MetOcean Reporter (automated)</p></div></body></html>"
     ) % (CONFIG["site_name"], issue_time.strftime("%d/%m/%Y %H:%M"), tz_label(issue_time.date()),
-         test_html, ltg_html, CONFIG["h_low"], CONFIG["h_high"], "".join(rows_html), crit, meta["models_used_txt"], WAVES_LABEL)
+         test_html, ltg_html, CONFIG["h_low"], CONFIG["h_high"], "".join(rows_html), crit, meta["models_used_txt"], WAVES_LABEL,
+         (" · " + stale_notice(meta)) if meta.get("stale_from") else "")
     text = (
         "EolMed offshore weather — operability summary\n"
         "%s · issued %s %s\n%s"
         "Lightning risk now: %s\n\n%s\n\n%s\n\n"
-        "Full 10-day forecast in the attached PDF.\nModels: %s\n--\nEolMed MetOcean Reporter (automated)"
+        "Full 10-day forecast in the attached PDF.\nModels: %s%s\n--\nEolMed MetOcean Reporter (automated)"
     ) % (CONFIG["site_name"], issue_time.strftime("%d/%m/%Y %H:%M"), tz_label(issue_time.date()),
-         ("NEW VERSION v3 — test until %s — please send your comments and remarks to %s\n" % (test_end_label(), CONFIG["feedback_to"])) if test else "",
-         ltg_level, "\n".join(rows_txt), crit.replace("&lt;", "<"), meta["models_used_txt"])
+         (("NEW VERSION v3 — test until %s — please send your comments and remarks to %s\n" % (test_end_label(), CONFIG["feedback_to"])) if test else "")
+,
+         ltg_level, "\n".join(rows_txt), crit.replace("&lt;", "<"), meta["models_used_txt"],
+         (" · " + stale_notice(meta)) if meta.get("stale_from") else "")
     return text, html
 
 def send_email(pdf_path, issue_time, ltg_level, days, meta):
@@ -1299,8 +1312,8 @@ def send_email(pdf_path, issue_time, ltg_level, days, meta):
     slot = "05:30" if h < 8 else "11:00" if h < 13 else "16:00" if h < 18 else "21:00"
     test = in_test_phase(issue_time.date())
     ltg_risk = ltg_level == "HIGH" or meta.get("ltg_next", ("LOW", None))[0] == "HIGH"
-    subject = "%sEolMed Weather Report — %s %s%s" % ("[TEST v3] " if test else "", issue_time.strftime("%d/%m/%Y"), slot,
-                                                   " ⚡" if ltg_risk else "")
+    subject = "%sEolMed Weather Report — %s %s%s%s" % ("[TEST v3] " if test else "", issue_time.strftime("%d/%m/%Y"), slot,
+                                                   " ⚡" if ltg_risk else "", "")
     text, html = email_summary(issue_time, ltg_level, days, meta, test)
     msg = MIMEMultipart("mixed")
     msg["From"] = CONFIG["email_from"]
@@ -1443,6 +1456,73 @@ def send_text_message(path):
     print("  ✅ Message envoyé à %d destinataires — %s" % (len(CONFIG["email_to"]), subject))
 
 # =============================================================================
+# COPIE DE SECOURS DES PRÉVISIONS
+# =============================================================================
+
+import json as _json
+
+def save_cache(sources, marine, waves_label, fetched_at):
+    path = CONFIG["cache_file"]
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            _json.dump({"fetched_at": fetched_at.strftime("%Y-%m-%dT%H:%M:%S"),
+                        "sources": [[m, d] for m, d in sources],
+                        "marine": marine, "waves_label": waves_label}, f)
+        os.replace(tmp, path)
+        print("  💾 Copie de secours enregistrée (%s)" % path)
+    except Exception as e:
+        print("  ⚠ Copie de secours non enregistrée : %s" % e)
+
+def load_cache(now):
+    """Retourne (sources, marine, waves_label, fetched_at) si une copie récente existe, sinon lève RuntimeError."""
+    path = CONFIG["cache_file"]
+    if not os.path.exists(path):
+        raise RuntimeError("Pas de copie de secours disponible (%s)" % path)
+    with open(path, encoding="utf-8") as f:
+        c = _json.load(f)
+    fetched_at = datetime.strptime(c["fetched_at"], "%Y-%m-%dT%H:%M:%S")
+    age_h = (now - fetched_at).total_seconds() / 3600.0
+    if age_h > CONFIG["cache_max_age_h"]:
+        raise RuntimeError("Copie de secours trop ancienne (%s, %.1f h > %d h) — rapport non envoyé"
+                           % (fetched_at.strftime("%d/%m %H:%M"), age_h, CONFIG["cache_max_age_h"]))
+    if age_h < -1:
+        raise RuntimeError("Copie de secours datée dans le futur (%s)" % c["fetched_at"])
+    sources = [(m, d) for m, d in c["sources"]]
+    return sources, c["marine"], c.get("waves_label") or WAVES_LABEL, fetched_at
+
+def stale_notice(meta):
+    fa = meta.get("stale_from")
+    if not fa:
+        return ""
+    return "Forecast data of %s %s" % (fa.strftime("%d/%m %H:%M"), tz_label(fa.date()))
+
+def send_admin_notice(issue_time, meta, sent_to):
+    """Mail court au gestionnaire de l'outil quand la copie de secours a servi."""
+    fa = meta["stale_from"]
+    subject = "[Eolmet] Copie de secours utilisée — rapport du %s" % issue_time.strftime("%d/%m/%Y %H:%M")
+    body = ("Open-Meteo n'a pas répondu (quota ou panne) pour le rapport du %s.\n"
+            "Le rapport est parti quand même, avec les prévisions téléchargées le %s (%.1f h plus tôt), "
+            "à %d destinataire(s).\n\nMention discrète dans le PDF et le mail : « %s ».\n\n-- Eolmet (avis automatique)"
+            % (issue_time.strftime("%d/%m/%Y à %H:%M"), fa.strftime("%d/%m/%Y à %H:%M"),
+               (issue_time - fa).total_seconds() / 3600.0, len(sent_to), stale_notice(meta)))
+    msg = MIMEText(body, "plain", "utf-8")
+    msg["From"] = CONFIG["email_from"]
+    msg["To"] = ", ".join(CONFIG["admin_to"])
+    msg["Subject"] = subject
+    msg["Date"] = _eu.formatdate(localtime=True)
+    msg["Message-ID"] = _eu.make_msgid(domain=CONFIG["email_from"].split("@")[-1])
+    try:
+        with smtplib.SMTP(CONFIG["smtp_server"], CONFIG["smtp_port"], timeout=30) as s:
+            s.ehlo(); s.starttls(); s.ehlo()
+            s.login(CONFIG["email_from"], CONFIG["email_password"])
+            s.sendmail(CONFIG["email_from"], CONFIG["admin_to"], msg.as_string())
+        print("  ✅ Avis envoyé au gestionnaire (%s)" % ", ".join(CONFIG["admin_to"]))
+    except Exception as e:   # l'avis ne doit jamais bloquer le rapport
+        print("  ⚠ Avis gestionnaire non envoyé : %s" % e)
+
+# =============================================================================
 # MAIN
 # =============================================================================
 
@@ -1466,6 +1546,7 @@ def main():
         return
 
     issue_time = datetime.now()
+    stale_from = None
     print("\nEolMed Weather Report — %s" % issue_time.strftime("%d/%m/%Y %H:%M"))
     print("=" * 60)
     lat, lon, tz = CONFIG["latitude"], CONFIG["longitude"], CONFIG["timezone"]
@@ -1476,18 +1557,26 @@ def main():
         marine = mock_marine(base_times)
         vig = {issue_time.date(): 2}   # simulation : vigilance jaune aujourd'hui
     else:
-        print("  [1/3] Atmosphère — AROME HD / AROME / ECMWF (Open-Meteo)...")
-        sources = fetch_atmosphere(lat, lon, tz)
-        print("  [2/3] Vagues — Open-Meteo Marine (MFWAM)...")
-        marine = fetch_marine(lat, lon, tz)
-        if fetch_ifremer_waves:
-            print("  [2b/3] Vagues — Ifremer WAVEWATCH III (MARC)...")
-            wav = fetch_ifremer_waves(lat, lon, tz, sorted(marine.get("wave_height", {}).keys()))
-            if wav:
-                for k in ("wave_height", "wave_peak_period", "wave_direction"):
-                    marine.setdefault(k, {}).update(wav[k])
-                global WAVES_LABEL
-                WAVES_LABEL = "Ifremer WAVEWATCH III (MARC, 6 days), then Météo-France MFWAM"
+        global WAVES_LABEL
+        try:
+            print("  [1/3] Atmosphère — AROME HD / AROME / ECMWF (Open-Meteo)...")
+            sources = fetch_atmosphere(lat, lon, tz)
+            print("  [2/3] Vagues — Open-Meteo Marine (MFWAM)...")
+            marine = fetch_marine(lat, lon, tz)
+        except Exception as e:
+            print("  ⚠ Prévisions indisponibles : %s" % e)
+            print("  → reprise de la copie de secours (moins de %d h)..." % CONFIG["cache_max_age_h"])
+            sources, marine, WAVES_LABEL, stale_from = load_cache(issue_time)
+            print("  ✅ Copie de secours du %s utilisée" % stale_from.strftime("%d/%m/%Y %H:%M"))
+        else:
+            if fetch_ifremer_waves:
+                print("  [2b/3] Vagues — Ifremer WAVEWATCH III (MARC)...")
+                wav = fetch_ifremer_waves(lat, lon, tz, sorted(marine.get("wave_height", {}).keys()))
+                if wav:
+                    for k in ("wave_height", "wave_peak_period", "wave_direction"):
+                        marine.setdefault(k, {}).update(wav[k])
+                    WAVES_LABEL = "Ifremer WAVEWATCH III (MARC, 6 days), then Météo-France MFWAM"
+            save_cache(sources, marine, WAVES_LABEL, issue_time)
         print("  [3/3] Foudre — vigilance Météo-France Orages (Aude)...")
         vig = fetch_vigilance(issue_time.date())
 
@@ -1530,6 +1619,7 @@ def main():
             "/".join(longs) or "BM", CONFIG["forecast_days"],
             "Ifremer WW3 + MFWAM" if WAVES_LABEL.startswith("Ifremer") else "MFWAM"),
         "short_until": short_until,
+        "stale_from": stale_from,
     }
 
     os.makedirs(args.output, exist_ok=True)
@@ -1556,6 +1646,8 @@ def main():
     elif not args.pdf_only and not args.test:
         print("  Envoi email...")
         send_email(outpath, issue_time, ltg_now, days, meta)
+        if meta.get("stale_from"):
+            send_admin_notice(issue_time, meta, CONFIG["email_to"])
     else:
         print("  Email non envoyé (mode pdf-only ou test)")
     print("Terminé.\n")

@@ -3,6 +3,7 @@
 # Déclenchement à l'heure exacte par cron-job.org (workflow_dispatch avec auto=true),
 # et en secours par le planificateur GitHub (toutes les 30 min, souvent retardé). Le rapport d'un créneau part au premier passage
 # après l'heure du créneau, une seule fois (marqueur "envoi-AAAAMMJJ-HHMM"), et au plus tard 3 h après.
+# Si Open-Meteo refuse (quota), le rapport reprend les prévisions du dernier envoi réussi (< 12 h) avec un bandeau d'avertissement.
 # Secrets : EOLMED_SMTP_SERVER, EOLMED_SMTP_PORT, EOLMED_SMTP_USER, EOLMED_SMTP_PASSWORD, EOLMED_EMAIL_TO
 name: Rapport météo EolMed
 
@@ -88,6 +89,13 @@ jobs:
           cache: pip
           cache-dependency-path: report/requirements.txt
       - run: pip install -r report/requirements.txt
+      # Copie de secours des prévisions : reprise si Open-Meteo refuse (quota), moins de 12 h
+      - name: Récupérer la copie de secours des prévisions
+        uses: actions/cache/restore@v4
+        with:
+          path: report/cache/donnees.json
+          key: donnees-${{ github.run_id }}
+          restore-keys: donnees-
       - name: Produire et envoyer le rapport
         working-directory: report
         env:
@@ -129,3 +137,9 @@ jobs:
           path: out/*.pdf
           retention-days: 90
           if-no-files-found: ignore
+      - name: Enregistrer la copie de secours des prévisions
+        if: always() && hashFiles('report/cache/donnees.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: report/cache/donnees.json
+          key: donnees-${{ github.run_id }}-${{ github.run_attempt }}
