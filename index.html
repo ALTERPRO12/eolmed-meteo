@@ -177,13 +177,13 @@ footer{font-size:11px;color:var(--muted);padding:10px 18px 20px;max-width:1500px
           <div class="kpis" id="kpis"></div>
           <div class="strip" id="strip"></div>
           <div class="daylab" id="daylab"></div>
-          <div class="legend" data-en="Limits: Hs &lt; 1.5 m · gust 20 m &lt; 15 m/s · mean wind 120 m &lt; 10 m/s · lightning (CAPE ≥ 1000 J/kg or thunderstorm code).
+          <div class="legend" data-en="Limits: Hs &lt; 1.5 m · gust 20 m &lt; 15 m/s · mean wind 120 m &lt; 20 m/s · lightning (CAPE ≥ 1000 J/kg or thunderstorm code).
             <span class='sw' style='background:var(--gbg)'></span>OK
             <span class='sw' style='background:var(--abg)'></span>≥ 80 % of a limit
             <span class='sw' style='background:var(--rbg)'></span>limit reached
             <span class='sw' style='background:#E5E8EF'></span>outside working hours (grey)<br>
             Same logic as the PDF report v3; wind: AROME HD → AROME → ECMWF depending on lead time.">
-            Seuils : Hs &lt; 1,5 m · rafale 20 m &lt; 15 m/s · vent moyen 120 m &lt; 10 m/s · foudre (CAPE ≥ 1000 J/kg ou code orage).
+            Seuils : Hs &lt; 1,5 m · rafale 20 m &lt; 15 m/s · vent moyen 120 m &lt; 20 m/s · foudre (CAPE ≥ 1000 J/kg ou code orage).
             <span class="sw" style="background:var(--gbg)"></span>OK
             <span class="sw" style="background:var(--abg)"></span>≥ 80 % d'un seuil
             <span class="sw" style="background:var(--rbg)"></span>seuil atteint
@@ -286,7 +286,7 @@ document.getElementById("lgFR").onclick = () => { if(EN) setLang("fr"); };
 document.getElementById("lgEN").onclick = () => { if(!EN) setLang("en"); };
 
 const LAT = 43.023, LON = 3.32, TZ = "Europe/Paris";
-const LIM = {hs:1.5, wg10:15, wgL:15, wsH:10, cape:1000};
+const LIM = {hs:1.5, wg10:15, wgL:15, wsH:20, cape:1000};
 const ZL = 20, ZH = 120, WORK = [6,18];
 const MOSS = [[0,3.40],[8,3.60],[8.5,3.70],[9,3.95],[9.5,4.30],[10,4.50],[10.5,4.45],[11,3.60],[12,2.59],[13,1.91],[15,1.09]];
 const mossLim = tp => { if(tp==null) return null; if(tp<=MOSS[0][0]) return MOSS[0][1];
@@ -430,7 +430,7 @@ async function load(){
       {label:tx("Rafale 20 m","Gust 20 m"),data:R.map(r=>r.wgL),borderColor:"#1B3A8C",borderDash:[4,3],borderWidth:1,pointRadius:0,tension:.25},
       {label:tx("Vent moyen 120 m","Mean wind 120 m"),data:R.map(r=>r.wsH),borderColor:"#D4321A",borderWidth:2,pointRadius:0,tension:.25},
       {label:tx("Seuil rafale 20 m (15 m/s)","Gust 20 m limit (15 m/s)"),data:idx.map(()=>LIM.wgL),borderColor:"#12285F",borderDash:[2,2],borderWidth:1,pointRadius:0},
-      {label:tx("Seuil vent 120 m (10 m/s)","Wind 120 m limit (10 m/s)"),data:idx.map(()=>LIM.wsH),borderColor:"#D4321A",borderDash:[2,2],borderWidth:1,pointRadius:0},
+      {label:tx("Seuil vent 120 m (20 m/s)","Wind 120 m limit (20 m/s)"),data:idx.map(()=>LIM.wsH),borderColor:"#D4321A",borderDash:[2,2],borderWidth:1,pointRadius:0},
     ],"m/s");
 
     // ---- Bandeau 72 h
@@ -495,7 +495,7 @@ async function load(){
     document.getElementById("kpis").innerHTML = [
       [tx("Vent moyen 20 m (moy.)","Mean wind 20 m (avg)"), f0(kL)+" m/s", `${per} · ${tx("de","from")} ${card(mdir)}${mdir!=null?" ("+Math.round(mdir)+"°)":""}`, null],
       [tx("Rafale 20 m (moy.)","Gust 20 m (avg)"), f0(kG)+" m/s", `max ${f0(kGx)} · ${tx("seuil","limit")} 15`, st(kG,LIM.wgL)],
-      [tx("Vent moyen 120 m (moy.)","Mean wind 120 m (avg)"), f0(kH)+" m/s", `max ${f0(kHx)} · ${tx("seuil","limit")} 10`, st(kH,LIM.wsH)],
+      [tx("Vent moyen 120 m (moy.)","Mean wind 120 m (avg)"), f0(kH)+" m/s", `max ${f0(kHx)} · ${tx("seuil","limit")} 20`, st(kH,LIM.wsH)],
       ["Hs max", f1(kHs)+" m", `${tx("seuil 1,5 m","limit 1.5 m")} · MOSS ${kM!=null?Math.round(kM*100)+" %":"—"}`, worst(st(kHs,LIM.hs),kM==null?null:st(kM,1))],
       [tx("Température de l'eau","Sea temperature"), f1(kT)+" °C", "surface · MFWAM", null],
       [tx("Heures exploitables","Workable hours"), `${dT&&dT.n?dT.ok:"—"} h | ${dM&&dM.n?dM.ok:"—"} h`, tx("aujourd'hui | demain · sur 12 h (06–18h)","today | tomorrow · over 12 h (06–18h)"), dM?(dM.ok>=6?0:dM.ok>0?1:2):null],

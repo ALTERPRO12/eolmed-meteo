@@ -78,8 +78,8 @@ CONFIG = {
     # Seuils opérationnels (rouge si >= seuil, orange si >= seuil x warn_ratio)
     #   hs  : Hs limite 1.5 m
     #   wgL : rafale à h_low (20 m) 15 m/s   (seuil StormGeo, défini à l'origine à 10 m)
-    #   wsH : vent moyen à h_high (120 m) 10 m/s (seuil StormGeo, défini à l'origine à 150 m)
-    "limits": {"hs": 1.5, "wgL": 15.0, "wsH": 10.0},
+    #   wsH : vent moyen à h_high (120 m) 20 m/s (corrigé le 14/12/2026 ; 10 m/s avant, repris à tort de StormGeo 150 m)
+    "limits": {"hs": 1.5, "wgL": 15.0, "wsH": 20.0},
     # MOSS — Max Operating Hs (1 h) en fonction de Tp (Table 18, transmise par H. Charruau le 12/11/2026)
     "moss_hs_vs_tp": [(0, 3.40), (8, 3.60), (8.5, 3.70), (9, 3.95), (9.5, 4.30), (10, 4.50),
                       (10.5, 4.45), (11, 3.60), (12, 2.59), (13, 1.91), (15, 1.09)],
